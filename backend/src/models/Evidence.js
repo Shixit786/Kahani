@@ -90,6 +90,20 @@ const evidenceSchema = new mongoose.Schema(
         screenshotEvidenceId: { type: String, default: null },
       },
     ],
+    // Individually hashed media attachments extracted from WhatsApp .zip exports
+    chatEntryName: {
+      type: String,
+      default: null,
+    },
+    attachments: [
+      {
+        filename: { type: String, trim: true },
+        sizeBytes: { type: Number, default: 0 },
+        mimeType: { type: String, default: 'application/octet-stream' },
+        extension: { type: String, default: '' },
+        sha256: { type: String, lowercase: true },
+      },
+    ],
     // Line-level cryptographic hashes
     lineHashes: [
       {

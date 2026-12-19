@@ -18,6 +18,7 @@ import CustodyEvent from './models/CustodyEvent.js';
 import User from './models/User.js';
 import { sha256Buffer, appendCustodyEvent, nowIST } from './lib/integrity.js';
 import { parseWhatsAppChat } from './lib/whatsappParser.js';
+import { computeChatDiff } from './lib/chatDiff.js';
 import { hashPassword } from './lib/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -250,6 +251,18 @@ async function seed() {
     actorRole: 'Expert',
     details: `SHA-256: ${cpSha256} | Seized from OnePlus 11 (Accused) | Linked to master ${masterEvidence._id}`,
   });
+
+  // Pre-compute and persist counterpart diff so reloads show the comparison immediately
+  const seededDiff = computeChatDiff(masterAnalysis.messages, cpAnalysis.messages);
+  masterEvidence.counterpartDiff = {
+    comparedAt: nowIST(),
+    kind: 'counterpart',
+    counterpartEvidenceId: cpEvidence._id,
+    counterpartFilename: cpFilename,
+    summary: seededDiff.summary,
+    aligned: seededDiff.aligned,
+  };
+  await masterEvidence.save();
 
   console.log('\n[SEED] ✓ Done! All demo data seeded.');
   console.log('─'.repeat(60));

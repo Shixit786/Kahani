@@ -227,8 +227,14 @@ export default function EvidenceDetail() {
       // Fetch TSR status
       getTsr(id).then((t) => setTsrInfo(t)).catch(() => {})
 
-      // Fetch Analysis if text/WhatsApp file
-      if (data.evidence.filename.endsWith('.txt') || data.evidence.mimeType.includes('text')) {
+      // Fetch Analysis if text/WhatsApp export (.txt or .zip)
+      const lowerName = data.evidence.filename.toLowerCase()
+      if (
+        lowerName.endsWith('.txt') ||
+        lowerName.endsWith('.zip') ||
+        data.evidence.mimeType.includes('text') ||
+        data.evidence.mimeType.includes('zip')
+      ) {
         setLoadingAnalysis(true)
         getAnalysis(id)
           .then((res) => {
@@ -786,6 +792,38 @@ export default function EvidenceDetail() {
               </div>
             </div>
 
+            {/* ZIP Media Attachments (individual SHA-256 hashes) */}
+            {analysis.attachments && analysis.attachments.length > 0 && (
+              <Card className="p-4 space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-white">
+                    Hashed Archive Attachments ({analysis.attachments.length})
+                  </span>
+                  {analysis.chatEntryName && (
+                    <span className="text-[11px] font-mono text-white/50">
+                      Chat: {analysis.chatEntryName}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {analysis.attachments.map((att, idx) => (
+                    <div
+                      key={`${att.filename}-${idx}`}
+                      className="p-2.5 rounded-xl bg-maroon-deep/55 border border-white/10 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-white truncate font-medium">{att.filename}</div>
+                        <div className="text-[10px] text-white/50 font-mono">
+                          {formatBytes(att.sizeBytes)} • {att.mimeType}
+                        </div>
+                      </div>
+                      <HashText hash={att.sha256} length={8} className="text-[10px] shrink-0" />
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
+
             {/* TAB 1: Messages View with WhatsApp bubble styling */}
             {forensicTab === 'messages' && (
               <Card className="p-6 space-y-4">
@@ -995,10 +1033,10 @@ export default function EvidenceDetail() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Button size="sm" variant="ghost" onClick={() => handleOpenDraft('kyc')}>
-                      Draft KYC Notice
+                      Draft Request: KYC / CAF
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => handleOpenDraft('cdr')}>
-                      Draft CDR Requisition
+                      Draft Request: CDR
                     </Button>
                   </div>
                 </div>
@@ -1008,7 +1046,7 @@ export default function EvidenceDetail() {
                     { key: 'senderNumberRecorded', title: 'Sender Phone Number Documented', desc: 'True MSISDN verified from chat contact info card.' },
                     { key: 'counterpartMatch', title: 'Counterpart Phone Export Matched', desc: 'Export from other party matches timestamp & text window.' },
                     { key: 'freshReexport', title: 'Fresh Device Re-export Obtained', desc: 'Direct acquisition under independent supervision.' },
-                    { key: 'telecomKyc', title: 'Telecom KYC & CAF Certified', desc: 'Subscriber registration form certified by Nodal Officer under Sec 94 BNSS.' },
+                    { key: 'telecomKyc', title: 'Telecom KYC & CAF Certified', desc: 'Subscriber record obtained via IO/Court-issued Section 94 BNSS notice.' },
                     { key: 'cdrLocation', title: 'CDR & Cell Tower Location Corroboration', desc: 'Call Detail Records corroborate active device connection.' },
                     { key: 'deviceForensics', title: 'Physical Device Forensics (Cellebrite / UFED)', desc: 'Bit-stream image extracted and verified on write-blocker.' },
                     { key: 'expertCertificate', title: 'Independent Section 63 BSA Expert Certificate', desc: 'Forensic analyst issued formal certificate under Section 63(4)(c) BSA.' },
@@ -1574,8 +1612,12 @@ export default function EvidenceDetail() {
         <Modal
           open={draftModalOpen}
           onClose={() => setDraftModalOpen(false)}
-          title={draftType === 'cdr' ? 'Formal Notice: Call Detail Records (CDR)' : 'Formal Requisition: Subscriber KYC / CAF'}
-          description="Draft notice under Section 94 BNSS to Telecom Service Provider for electronic evidence corroboration."
+          title={
+            draftType === 'cdr'
+              ? 'Draft Request to IO / Court: CDR (Sec 94 BNSS)'
+              : 'Draft Request to IO / Court: KYC / CAF (Sec 94 BNSS)'
+          }
+          description="Draft application requesting the Investigating Officer or Court to issue a Section 94 BNSS notice (private parties cannot issue notices directly)."
           maxWidth="lg"
         >
           <div className="space-y-4 pt-2">
@@ -1590,7 +1632,7 @@ export default function EvidenceDetail() {
                 </pre>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
                   <span className="text-[11px] text-ink/75 font-light">
-                    Draft notice — to be issued only by the competent authority under due legal process.
+                    Draft application/request only — must be reviewed by counsel and issued exclusively by the Investigating Officer or Court.
                   </span>
                   <Button
                     size="sm"

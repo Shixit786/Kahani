@@ -31,8 +31,10 @@ const WEB_HEADER_REGEX = new RegExp(
 );
 
 // Genuinely suspicious invisible / zero-width / bidirectional override characters.
-// Intentionally excludes U+202F/U+00A0 in timestamps and U+200D (ZWJ used by composite emojis).
-const SUSPICIOUS_INVISIBLE_REGEX = /[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
+// Intentionally excludes U+202F/U+00A0 in timestamps, U+200D (ZWJ used by composite emojis),
+// and U+2060 (Word Joiner — tracked separately at LOW severity below).
+const SUSPICIOUS_INVISIBLE_REGEX = /[\u200B\u200C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+const WORD_JOINER_REGEX = /\u2060/g;
 
 /**
  * Normalize legitimate non-breaking spaces (U+202F, U+00A0) inside a timestamp
@@ -123,6 +125,14 @@ function recordSuspiciousChars(text, lineNumber, hitsMap) {
   }
 }
 
+function recordWordJoiners(text, lineNumber, lineSet) {
+  if (!text) return;
+  WORD_JOINER_REGEX.lastIndex = 0;
+  if (WORD_JOINER_REGEX.test(text)) {
+    lineSet.add(lineNumber);
+  }
+}
+
 export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
   if (!rawText || typeof rawText !== 'string') {
     return {
@@ -157,6 +167,7 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
   let u202fSpaceCount = 0;
   let normalSpaceCount = 0;
   const suspiciousUnicodeHits = new Map(); // codePoint -> Set(lineNumbers)
+  const wordJoinerLines = new Set(); // lines containing U+2060 (LOW severity)
   let editedCount = 0;
   let deletedCount = 0;
   let systemEventCount = 0;
@@ -212,9 +223,11 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
         text = rest.trim();
       }
 
-      // Check for suspicious invisible / bidi characters in sender or message body
+      // Check for suspicious invisible / bidi characters (HIGH) and Word Joiner U+2060 (LOW)
       recordSuspiciousChars(sender, i + 1, suspiciousUnicodeHits);
       recordSuspiciousChars(text, i + 1, suspiciousUnicodeHits);
+      recordWordJoiners(sender, i + 1, wordJoinerLines);
+      recordWordJoiners(text, i + 1, wordJoinerLines);
 
       // Check for encryption header
       if (
@@ -281,8 +294,10 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
       hasEncryptionHeader = true;
       systemEventCount++;
       recordSuspiciousChars(line, i + 1, suspiciousUnicodeHits);
+      recordWordJoiners(line, i + 1, wordJoinerLines);
     } else {
       recordSuspiciousChars(line, i + 1, suspiciousUnicodeHits);
+      recordWordJoiners(line, i + 1, wordJoinerLines);
       // Continuation of previous message (multi-line message)
       if (currentEntry) {
         currentEntry.text += '\n' + line;
@@ -359,6 +374,17 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
       severity: 'HIGH',
       title: 'Suspicious Invisible / Bidi Control Characters',
       description: `Detected hidden zero-width or bidirectional formatting characters outside timestamp headers: ${details}. These can obscure or spoof displayed text.`,
+    });
+  }
+
+  // Flag 3c: Word Joiner (U+2060) — LOW informational notice (common in bullet lists / iOS copy-paste)
+  if (wordJoinerLines.size > 0) {
+    const linesPreview = Array.from(wordJoinerLines).slice(0, 8).join(', ');
+    redFlags.push({
+      id: 'word_joiner_chars',
+      severity: 'LOW',
+      title: 'Word Joiner Formatting Characters (U+2060)',
+      description: `Detected Unicode Word Joiner (U+2060) on line(s) ${linesPreview}. Commonly introduced by WhatsApp, iOS, or bullet-list copy-paste formatting to prevent line breaks; verify context rather than assuming tampering.`,
     });
   }
 

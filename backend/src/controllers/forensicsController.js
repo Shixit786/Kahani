@@ -7,6 +7,7 @@ import { parseWhatsAppChat } from '../lib/whatsappParser.js';
 import { computeChatDiff } from '../lib/chatDiff.js';
 import { appendCustodyEvent, sha256File, nowIST } from '../lib/integrity.js';
 import { deriveActor } from '../lib/auth.js';
+import { isZipFile, inspectWhatsAppZip } from '../lib/zipReader.js';
 
 // Multer storage for linked counterpart / re-export uploads
 const linkedStorage = multer.diskStorage({
@@ -82,7 +83,12 @@ export async function getAnalysis(req, res, next) {
 
     let rawText = '';
     if (fs.existsSync(evidence.storagePath)) {
-      rawText = fs.readFileSync(evidence.storagePath, 'utf8');
+      if (isZipFile(evidence.filename, evidence.mimeType)) {
+        const zipResult = inspectWhatsAppZip(fs.readFileSync(evidence.storagePath));
+        rawText = zipResult.chatText || '';
+      } else {
+        rawText = fs.readFileSync(evidence.storagePath, 'utf8');
+      }
     }
 
     const analysis = parseWhatsAppChat(rawText, evidence.createdAt);
@@ -126,6 +132,8 @@ export async function getAnalysis(req, res, next) {
       trustLevel,
       corroboration: evidence.corroboration,
       senderMap: evidence.senderMap,
+      chatEntryName: evidence.chatEntryName || null,
+      attachments: evidence.attachments || [],
     });
   } catch (err) {
     next(err);
@@ -342,47 +350,50 @@ export async function getLegalRequestDraft(req, res, next) {
     let draftText = '';
 
     if (type === 'cdr') {
-      draftText = `FORMAL NOTICE UNDER SECTION 94 BNSS / SECTION 91 CrPC
-TO: NODAL OFFICER (LEGAL & REGULATORY AFFAIRS)
-[TELECOM SERVICE PROVIDER — JIO / AIRTEL / VI]
+      draftText = `DRAFT APPLICATION / REQUEST TO INVESTIGATING OFFICER OR COURT
+TO ISSUE A NOTICE UNDER SECTION 94 BNSS, 2023 (formerly Section 91 CrPC)
 
-SUBJECT: Request for Call Detail Records (CDR) & Tower Location Logs
+TO: THE INVESTIGATING OFFICER / OFFICER-IN-CHARGE / HON'BLE COURT
+[FOR ISSUANCE TO TELECOM SERVICE PROVIDER NODAL OFFICER — JIO / AIRTEL / VI]
+
+SUBJECT: Request to issue Section 94 BNSS notice for Call Detail Records (CDR) & Tower Location Logs
 REFERENCE: In the matter of: "${caseTitle}"
 EVIDENCE SEAL: SHA-256 [${evidence.sha256}]
-DATE OF NOTICE: ${nowIST()}
+DATE OF DRAFT: ${nowIST()}
 
 Sir/Madam,
 
-For the purpose of criminal investigation and electronic evidence corroboration under Section 63 of Bharatiya Sakshya Adhiniyam, 2023, you are hereby requested to furnish certified Call Detail Records (CDR) along with Cell ID / Tower Location Logs and IPDR for the following subscriber number(s):
+Private parties cannot directly issue a notice under Section 94 of the Bharatiya Nagarik Suraksha Sanhita (BNSS), 2023. The applicant respectfully requests the Investigating Officer / Hon'ble Court, if deemed necessary for investigation and corroboration under Section 63 of Bharatiya Sakshya Adhiniyam (BSA), 2023, to issue an appropriate notice/order directing the concerned Telecom Service Provider to preserve and furnish certified Call Detail Records (CDR), Cell ID / Tower Location Logs, and IPDR for:
 
 Target Mobile Number(s): ${formattedNumbers}
-Requested Time Window: 24 Hours prior and post incident timestamp
-Custodian / Complainant: ${parentCase?.partyName || 'Complainant'}
+Requested Time Window: 24 hours prior and post incident timestamp
+Complainant / Party: ${parentCase?.partyName || 'Complainant'}
 
-Please certify the furnished electronic logs under Section 63(4) BSA 2023 along with the requisite system hash and nodal signature.
+Kindly direct that the furnished electronic records be accompanied by a certificate under Section 63(4) BSA, 2023.
 
-NOTE: Draft generated for official review — to be issued only by the competent authority under due legal process.
+NOTE: Draft application/request only — must be reviewed by counsel and issued exclusively by a Court or competent police officer under due legal process.
 `;
     } else {
-      draftText = `FORMAL REQUISITION FOR SUBSCRIBER IDENTITY (CAF / KYC)
-UNDER SECTION 94 BNSS / INDIAN TELEGRAPH ACT
-TO: NODAL OFFICER (CUSTOMER ACQUISITION & COMPLIANCE)
-[TELECOM SERVICE PROVIDER — JIO / AIRTEL / VI]
+      draftText = `DRAFT APPLICATION / REQUEST TO INVESTIGATING OFFICER OR COURT
+TO ISSUE A NOTICE UNDER SECTION 94 BNSS, 2023 (CAF / SUBSCRIBER KYC)
 
-SUBJECT: Requisition of Customer Acquisition Form (CAF) & Verified KYC Documents
+TO: THE INVESTIGATING OFFICER / OFFICER-IN-CHARGE / HON'BLE COURT
+[FOR ISSUANCE TO TELECOM SERVICE PROVIDER NODAL OFFICER — JIO / AIRTEL / VI]
+
+SUBJECT: Request to issue Section 94 BNSS notice for Customer Acquisition Form (CAF) & KYC Records
 REFERENCE: Case Matter: "${caseTitle}"
 PRIMARY EVIDENCE CHECKSUM: ${evidence.sha256}
-DATE OF REQUEST: ${nowIST()}
+DATE OF DRAFT: ${nowIST()}
 
 Sir/Madam,
 
-In connection with an ongoing forensic inquiry into electronic messages submitted in "${caseTitle}", you are directed to provide certified true copies of the Customer Application Form (CAF), government photo ID, address proof, and activation timestamp for:
+Private parties cannot directly issue a notice under Section 94 of the Bharatiya Nagarik Suraksha Sanhita (BNSS), 2023. The applicant respectfully requests the Investigating Officer / Hon'ble Court to consider issuing a formal Section 94 BNSS notice/order directing the concerned Telecom Service Provider to preserve and furnish certified copies of the Customer Acquisition Form (CAF), verified KYC documents, and SIM activation records for:
 
 Mobile MSISDN(s): ${formattedNumbers}
 
-The records are required for legal corroboration of electronic evidence pursuant to Bharatiya Sakshya Adhiniyam (BSA), 2023.
+These records are requested for independent corroboration of electronic evidence pursuant to Section 63 of Bharatiya Sakshya Adhiniyam (BSA), 2023.
 
-NOTE: Draft generated for official review — to be issued only by the competent authority under due legal process.
+NOTE: Draft application/request only — must be reviewed by counsel and issued exclusively by a Court or competent police officer under due legal process.
 `;
     }
 

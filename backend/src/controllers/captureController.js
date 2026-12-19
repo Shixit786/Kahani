@@ -68,7 +68,7 @@ export async function handleCapture(req, res, next) {
       makeModel: 'Browser Web WhatsApp',
       serialNo: 'N/A',
       deviceId: 'WhatsApp Web Session',
-      notes: `Live web capture of chat "${chatName}". Method: Kahani Extension. Server IST: ${serverIST}`,
+      notes: `Live web capture of chat "${chatName}". Method: Kahani Extension (corroboration-grade preservation, not primary forensic acquisition). Server IST: ${serverIST}`,
       uploadedBy: actorName,
       storagePath: textFilePath,
       declarationAccepted: true,

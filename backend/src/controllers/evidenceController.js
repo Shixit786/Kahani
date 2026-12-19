@@ -8,6 +8,8 @@ import { sha256File, appendCustodyEvent } from '../lib/integrity.js';
 import { anchorEvidenceHash, anchorChainHead } from '../lib/tsa.js';
 import { isValidObjectId } from '../lib/security.js';
 import { deriveActor } from '../lib/auth.js';
+import { isZipFile, inspectWhatsAppZip } from '../lib/zipReader.js';
+import { parseWhatsAppChat } from '../lib/whatsappParser.js';
 
 // ---------------------------------------------------------------------------
 // Multer — disk storage with dynamic destination
@@ -117,6 +119,41 @@ export async function uploadEvidence(req, res, next) {
         });
       }
 
+      // 4b. If uploading a WhatsApp .zip export, inspect safely in memory & hash attachments
+      let chatEntryName = null;
+      let attachments = [];
+      let lineHashes = [];
+      let senderMap = [];
+
+      if (isZipFile(req.file.originalname, req.file.mimetype)) {
+        let zipResult;
+        try {
+          const zipBuf = fs.readFileSync(storagePath);
+          zipResult = inspectWhatsAppZip(zipBuf);
+        } catch (zipErr) {
+          fs.unlinkSync(storagePath);
+          return res.status(400).json({ error: `Invalid or unsafe ZIP archive: ${zipErr.message}` });
+        }
+
+        chatEntryName = zipResult.chatFilename;
+        attachments = zipResult.attachments;
+
+        if (zipResult.chatText) {
+          const parsed = parseWhatsAppChat(zipResult.chatText, new Date());
+          lineHashes = parsed.messages.map((m) => ({
+            lineIndex: m.lineIndex,
+            hash: m.lineHash,
+            raw: `${m.date}|${m.time}|${m.sender}|${m.text}`,
+          }));
+          senderMap = parsed.senders.map((s) => ({
+            label: s.label,
+            phoneNumber: s.phoneNumber || '',
+            source: s.source,
+            screenshotEvidenceId: null,
+          }));
+        }
+      }
+
       // 5. Persist the Evidence document
       const evidence = await Evidence.create({
         caseId: parentCase._id,
@@ -135,6 +172,10 @@ export async function uploadEvidence(req, res, next) {
         declarationAccepted: true,
         uploaderIp,
         userAgent,
+        chatEntryName,
+        attachments,
+        lineHashes,
+        senderMap,
       });
 
       // 6. Append genesis custody event (append-only, single authorised path)

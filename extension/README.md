@@ -4,6 +4,8 @@ A forensic browser extension to ingest, capture, and cryptographically seal live
 
 ---
 
+> **Forensic Scope Note**: Browser DOM scraping via this extension is **corroboration-grade preservation, not primary forensic acquisition**. For high-stakes matters, corroborate with device exports, counterpart chats, and certified telecom/forensic records.
+
 ## Features
 - **Live WhatsApp Scraping**: Captures open chat name, participant timestamps, and text from `[data-pre-plain-text]` DOM elements.
 - **Client-Side SHA-256**: Generates cryptographic digest in-browser via the Web Crypto API prior to transmission.

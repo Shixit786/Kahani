@@ -116,9 +116,19 @@ export interface Evidence {
   uploadedBy: string
   storagePath: string
   trustLevel?: 'LOW' | 'MEDIUM' | 'HIGH'
+  chatEntryName?: string | null
+  attachments?: ZipAttachment[]
   counterpartDiff?: PersistedCounterpartDiff | null
   createdAt: string
   updatedAt: string
+}
+
+export interface ZipAttachment {
+  filename: string
+  sizeBytes: number
+  mimeType: string
+  extension: string
+  sha256: string
 }
 
 export interface PersistedCounterpartDiff {
@@ -266,6 +276,8 @@ export interface AnalysisResult {
   trustLevel: 'LOW' | 'MEDIUM' | 'HIGH'
   corroboration: Record<string, CorroborationItem>
   senderMap?: SenderInfo[]
+  chatEntryName?: string | null
+  attachments?: ZipAttachment[]
 }
 
 export interface DiffPart {
