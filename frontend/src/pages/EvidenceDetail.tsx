@@ -150,7 +150,12 @@ export default function EvidenceDetail() {
   const [loadingAnalysis, setLoadingAnalysis] = useState(false)
 
   // TSR info (Phase 7)
-  const [tsrInfo, setTsrInfo] = useState<{ tsaStatus: string; tsaTime: string | null } | null>(null)
+  const [tsrInfo, setTsrInfo] = useState<{
+    tsaStatus: string
+    tsaTime: string | null
+    tsaToken?: string | null
+    tsaError?: string | null
+  } | null>(null)
 
   // Sender Map inputs
   const [phoneInputs, setPhoneInputs] = useState<Record<string, string>>({})
@@ -503,9 +508,26 @@ export default function EvidenceDetail() {
                 </div>
 
                 {/* Phase 7: RFC 3161 TSA Badge — Cream pill */}
-                <Badge variant="neutral" size="sm" className="font-mono">
+                <Badge
+                  variant={
+                    tsrInfo?.tsaStatus === 'verified' && tsrInfo?.tsaToken
+                      ? 'verified'
+                      : tsrInfo?.tsaStatus === 'failed'
+                      ? 'tampered'
+                      : 'neutral'
+                  }
+                  size="sm"
+                  className="font-mono"
+                >
                   <Radio className="w-3 h-3 mr-1 text-gold" />
-                  <span>RFC 3161 TSA {tsrInfo?.tsaStatus === 'verified' ? 'Stamped' : 'Anchor'}</span>
+                  <span>
+                    RFC 3161 TSA{' '}
+                    {tsrInfo?.tsaStatus === 'verified' && tsrInfo?.tsaToken
+                      ? 'Verified'
+                      : tsrInfo?.tsaStatus === 'failed'
+                      ? 'Failed'
+                      : 'Pending'}
+                  </span>
                 </Badge>
               </div>
 

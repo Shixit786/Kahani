@@ -141,8 +141,11 @@ async function seed() {
     },
     trustLevel: 'HIGH', // 3 independent items + expertCert = HIGH
     linkedType: 'original',
-    tsaStatus: 'verified',
-    tsaTime: new Date().toISOString(),
+    tsaToken: null,
+    tsaStatus: 'pending',
+    tsaTime: null,
+    tsaProvider: null,
+    tsaError: 'Demo seed record — not yet timestamped by FreeTSA. Call POST /api/evidence/:id/tsa/retry to anchor.',
   });
   console.log(`[SEED] Created Master Evidence: ${masterEvidence._id}`);
 
@@ -166,13 +169,6 @@ async function seed() {
     actor: 'Arjun Mehta — Delhi Cyber Forensics Lab',
     actorRole: 'Expert',
     details: 'Physical extraction via Cellebrite UFED. Write-blocked forensic bit-stream image archived.',
-  });
-
-  await appendCustodyEvent(masterEvidence._id, {
-    action: 'Trusted timestamp obtained from FreeTSA',
-    actor: 'FreeTSA RFC 3161 Service',
-    actorRole: 'Court',
-    details: `Cryptographic RFC 3161 TSR stamped. Hash anchor locked with international time authority.`,
   });
 
   // ── 5. Write Linked Counterpart Evidence File ────────────────────────────

@@ -11,6 +11,7 @@ import {
   getLegalRequestDraft,
 } from '../controllers/forensicsController.js';
 import Evidence from '../models/Evidence.js';
+import { anchorEvidenceHash, anchorChainHead } from '../lib/tsa.js';
 
 const router = Router();
 
@@ -37,16 +38,59 @@ router.post('/:id/counterpart', uploadCounterpartOrReexport);
 router.post('/:id/reexport', uploadCounterpartOrReexport);
 router.get('/:id/legal-request', getLegalRequestDraft);
 
-// Phase 7: RFC 3161 TSR Token
+// Phase 7: RFC 3161 TSR Token (honest status — never claims verified without a token)
 router.get('/:id/tsr', async (req, res, next) => {
   try {
     const evidence = await Evidence.findById(req.params.id);
     if (!evidence) return res.status(404).json({ error: 'Evidence not found' });
+
+    const honestStatus =
+      evidence.tsaStatus === 'verified' && !evidence.tsaToken
+        ? 'pending'
+        : evidence.tsaStatus || 'pending';
+
     res.json({
       sha256: evidence.sha256,
-      tsaToken: evidence.tsaToken,
-      tsaTime: evidence.tsaTime,
+      tsaToken: evidence.tsaToken || null,
+      tsaTime: evidence.tsaTime || null,
+      tsaStatus: honestStatus,
+      tsaProvider: evidence.tsaProvider || null,
+      tsaError:
+        evidence.tsaStatus === 'verified' && !evidence.tsaToken
+          ? 'Stored record lacks RFC 3161 token'
+          : evidence.tsaError || null,
+      tsaChainHead: evidence.tsaChainHead || null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Retry / re-anchor RFC 3161 timestamp for evidence hash and latest custody chain head
+router.post('/:id/tsa/retry', async (req, res, next) => {
+  try {
+    const evidence = await Evidence.findById(req.params.id);
+    if (!evidence) return res.status(404).json({ error: 'Evidence not found' });
+
+    await anchorEvidenceHash(evidence);
+    const chainHeadResult = await anchorChainHead(evidence._id);
+
+    res.json({
+      sha256: evidence.sha256,
+      tsaToken: evidence.tsaToken || null,
+      tsaTime: evidence.tsaTime || null,
       tsaStatus: evidence.tsaStatus || 'pending',
+      tsaProvider: evidence.tsaProvider || null,
+      tsaError: evidence.tsaError || null,
+      tsaChainHead: {
+        seqNo: chainHeadResult.seqNo ?? null,
+        entryHash: chainHeadResult.entryHash ?? null,
+        tsaToken: chainHeadResult.tokenBase64 ?? null,
+        tsaTime: chainHeadResult.tsaTime ?? null,
+        tsaStatus: chainHeadResult.tsaStatus || 'pending',
+        tsaProvider: chainHeadResult.tsaProvider ?? null,
+        tsaError: chainHeadResult.tsaError ?? null,
+      },
     });
   } catch (err) {
     next(err);

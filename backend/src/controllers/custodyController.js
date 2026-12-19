@@ -1,6 +1,7 @@
 import Evidence from '../models/Evidence.js';
 import CustodyEvent from '../models/CustodyEvent.js';
 import { appendCustodyEvent } from '../lib/integrity.js';
+import { anchorChainHead } from '../lib/tsa.js';
 
 const VALID_ROLES = ['Party', 'Lawyer', 'Expert', 'Court'];
 
@@ -29,6 +30,9 @@ export async function addCustodyEvent(req, res, next) {
       actorRole,
       details: details ?? '',
     });
+
+    // Non-blocking external RFC 3161 anchor of the new custody chain head hash
+    void anchorChainHead(evidence._id).catch(() => {});
 
     res.status(201).json(event);
   } catch (err) {

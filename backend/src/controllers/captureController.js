@@ -4,6 +4,7 @@ import Case from '../models/Case.js';
 import Evidence from '../models/Evidence.js';
 import { sha256Buffer, appendCustodyEvent, nowIST } from '../lib/integrity.js';
 import { parseWhatsAppChat } from '../lib/whatsappParser.js';
+import { anchorEvidenceHash, anchorChainHead } from '../lib/tsa.js';
 
 export async function handleCapture(req, res, next) {
   try {
@@ -100,6 +101,10 @@ export async function handleCapture(req, res, next) {
     }
     await textEvidence.save();
 
+    // Request real RFC 3161 timestamp for captured chat text (non-fatal on TSA failure)
+    const textTsa = await anchorEvidenceHash(textEvidence);
+    void anchorChainHead(textEvidence._id).catch(() => {});
+
     // 3. Save Screenshot PNG if provided
     let screenshotEvidence = null;
     if (screenshotBase64) {
@@ -138,6 +143,9 @@ export async function handleCapture(req, res, next) {
         actorRole: 'Expert',
         details: `Synchronous screen context: SHA-256: ${imgSha256} | Linked to text record ${textEvidence._id}`,
       });
+
+      await anchorEvidenceHash(screenshotEvidence);
+      void anchorChainHead(screenshotEvidence._id).catch(() => {});
     }
 
     res.status(201).json({
@@ -146,6 +154,12 @@ export async function handleCapture(req, res, next) {
       screenshotEvidenceId: screenshotEvidence?._id || null,
       sha256: serverSha256,
       lockedAtIST: serverIST,
+      tsa: {
+        tsaStatus: textTsa.tsaStatus,
+        tsaTime: textTsa.tsaTime,
+        tsaProvider: textTsa.tsaProvider,
+        tsaError: textTsa.tsaError,
+      },
     });
   } catch (err) {
     next(err);

@@ -135,7 +135,7 @@ const evidenceSchema = new mongoose.Schema(
       ref: 'Evidence',
       default: null,
     },
-    // RFC 3161 Timestamp token
+    // RFC 3161 Timestamp token (evidence file hash)
     tsaToken: {
       type: String,
       default: null,
@@ -148,6 +148,28 @@ const evidenceSchema = new mongoose.Schema(
       type: String,
       enum: ['pending', 'verified', 'failed'],
       default: 'pending',
+    },
+    tsaProvider: {
+      type: String,
+      default: null,
+    },
+    tsaError: {
+      type: String,
+      default: null,
+    },
+    // Optional RFC 3161 Timestamp anchor for latest custody chain head hash
+    tsaChainHead: {
+      seqNo: { type: Number, default: null },
+      entryHash: { type: String, default: null },
+      tsaToken: { type: String, default: null },
+      tsaTime: { type: String, default: null },
+      tsaStatus: {
+        type: String,
+        enum: ['pending', 'verified', 'failed'],
+        default: 'pending',
+      },
+      tsaProvider: { type: String, default: null },
+      tsaError: { type: String, default: null },
     },
   },
   {

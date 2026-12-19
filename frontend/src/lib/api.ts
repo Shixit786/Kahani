@@ -237,9 +237,14 @@ export const getLegalRequestDraft = (evidenceId: string, type: 'kyc' | 'cdr') =>
 
 export const getTsr = (evidenceId: string) =>
   api
-    .get<{ sha256: string; tsaToken: string | null; tsaTime: string | null; tsaStatus: string }>(
-      `/evidence/${evidenceId}/tsr`
-    )
+    .get<{
+      sha256: string
+      tsaToken: string | null
+      tsaTime: string | null
+      tsaStatus: 'pending' | 'verified' | 'failed' | string
+      tsaProvider?: string | null
+      tsaError?: string | null
+    }>(`/evidence/${evidenceId}/tsr`)
     .then((r) => r.data)
 
 // ── Health ────────────────────────────────────────────────────────────────────

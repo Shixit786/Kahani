@@ -4,7 +4,8 @@ import multer from 'multer';
 import Case from '../models/Case.js';
 import Evidence from '../models/Evidence.js';
 import CustodyEvent from '../models/CustodyEvent.js';
-import { sha256File, appendCustodyEvent, nowIST } from '../lib/integrity.js';
+import { sha256File, appendCustodyEvent } from '../lib/integrity.js';
+import { anchorEvidenceHash, anchorChainHead } from '../lib/tsa.js';
 
 // ---------------------------------------------------------------------------
 // Multer — disk storage with dynamic destination
@@ -143,9 +144,20 @@ export async function uploadEvidence(req, res, next) {
         details: custodyDetails,
       });
 
+      // 7. Request real RFC 3161 timestamp (non-fatal: saves pending/failed if TSA is unreachable)
+      const tsaResult = await anchorEvidenceHash(evidence);
+      // Fire-and-forget chain-head anchor so upload response is not delayed further
+      void anchorChainHead(evidence._id).catch(() => {});
+
       res.status(201).json({
         evidence,
         lockedAtIST: custodyEvent.timestampIST,
+        tsa: {
+          tsaStatus: tsaResult.tsaStatus,
+          tsaTime: tsaResult.tsaTime,
+          tsaProvider: tsaResult.tsaProvider,
+          tsaError: tsaResult.tsaError,
+        },
       });
     } catch (err) {
       // Clean up uploaded file on any unexpected error

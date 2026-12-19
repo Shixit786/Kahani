@@ -201,6 +201,28 @@ export async function getCertificate(req, res, next) {
     field('Hash Value (SHA-256)', evidence.sha256, 72);
     algoRow();
 
+    // Honest RFC 3161 TSA status (never claim verified unless a real TSR token exists)
+    const drawTsaStatus = () => {
+      const hasRealTsa = evidence.tsaStatus === 'verified' && Boolean(evidence.tsaToken);
+      const tsaLabel = hasRealTsa
+        ? `VERIFIED — ${evidence.tsaProvider || 'FreeTSA'} (${evidence.tsaTime || 'time recorded'})`
+        : evidence.tsaStatus === 'failed'
+        ? `FAILED — ${evidence.tsaError || 'TSA request unsuccessful'}`
+        : `PENDING — Not yet externally timestamped`;
+      put('RFC 3161 TSA: ', { size: 9, font: boldFont });
+      const tsaOff = boldFont.widthOfTextAtSize('RFC 3161 TSA: ', 9);
+      const tsaMax = 78;
+      page.drawText(tsaLabel.length > tsaMax ? tsaLabel.slice(0, tsaMax - 3) + '...' : tsaLabel, {
+        x: MARGIN + tsaOff,
+        y,
+        size: 8.5,
+        font: regFont,
+        color: hasRealTsa ? GREEN : evidence.tsaStatus === 'failed' ? RED : GREY,
+      });
+      nl(13);
+    };
+    drawTsaStatus();
+
     const firstEvt = events[0];
     const lockDate = firstEvt ? firstEvt.timestampIST.split(' ')[0] : '__/__/____';
     const lockTime = firstEvt ? firstEvt.timestampIST.split(' ').slice(1).join(' ') : '__:__:__ IST';
@@ -226,6 +248,7 @@ export async function getCertificate(req, res, next) {
     field('Device ID (IMEI / MAC / Cloud ID)', evidence.deviceId);
     field('Hash Value (SHA-256)', evidence.sha256, 72);
     algoRow();
+    drawTsaStatus();
     blankField('Date', 80);
     blankField('Time', 80);
     blankField('Place', 220);

@@ -46,7 +46,12 @@ export default function PublicVerify() {
   const [evidence, setEvidence] = useState<Evidence | null>(null)
   const [chainOk, setChainOk] = useState<boolean | null>(null)
   const [chainCount, setChainCount] = useState<number>(0)
-  const [tsrData, setTsrData] = useState<{ tsaTime: string | null; tsaStatus: string } | null>(null)
+  const [tsrData, setTsrData] = useState<{
+    tsaTime: string | null
+    tsaStatus: string
+    tsaToken?: string | null
+    tsaError?: string | null
+  } | null>(null)
   const [loading, setLoading] = useState(false)
 
   // In-browser verification dropzone
@@ -300,9 +305,25 @@ export default function PublicVerify() {
                 <Badge variant={chainOk ? 'verified' : 'tampered'} size="sm">
                   {chainOk ? `Chain Intact (${chainCount} events)` : 'Chain Audit Warning'}
                 </Badge>
-                <Badge variant="neutral" size="sm">
+                <Badge
+                  variant={
+                    tsrData?.tsaStatus === 'verified' && tsrData?.tsaToken
+                      ? 'verified'
+                      : tsrData?.tsaStatus === 'failed'
+                      ? 'tampered'
+                      : 'neutral'
+                  }
+                  size="sm"
+                >
                   <Radio className="w-3 h-3 mr-1 text-gold" />
-                  <span>RFC 3161 {tsrData?.tsaStatus === 'verified' ? 'FreeTSA Anchored' : 'TSA Record'}</span>
+                  <span>
+                    RFC 3161{' '}
+                    {tsrData?.tsaStatus === 'verified' && tsrData?.tsaToken
+                      ? 'FreeTSA Verified'
+                      : tsrData?.tsaStatus === 'failed'
+                      ? 'TSA Failed'
+                      : 'TSA Pending'}
+                  </span>
                 </Badge>
               </div>
             </div>
