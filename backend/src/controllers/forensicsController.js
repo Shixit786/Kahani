@@ -294,10 +294,23 @@ export async function uploadCounterpartOrReexport(req, res, next) {
       const cpAnalysis = parseWhatsAppChat(cpContent, linkedEvidence.createdAt);
 
       const diff = computeChatDiff(origAnalysis.messages, cpAnalysis.messages);
+      const comparedAt = nowIST();
+
+      // Persist latest diff result so page reloads retain comparison
+      parentEvidence.counterpartDiff = {
+        comparedAt,
+        kind: linkedType,
+        counterpartEvidenceId: linkedEvidence._id,
+        counterpartFilename: req.file.originalname,
+        summary: diff.summary,
+        aligned: diff.aligned,
+      };
+      await parentEvidence.save();
 
       res.status(201).json({
         evidence: linkedEvidence,
         diff,
+        counterpartDiff: parentEvidence.counterpartDiff,
         trustLevel: parentEvidence.trustLevel,
       });
     } catch (e) {

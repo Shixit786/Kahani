@@ -116,8 +116,18 @@ export interface Evidence {
   uploadedBy: string
   storagePath: string
   trustLevel?: 'LOW' | 'MEDIUM' | 'HIGH'
+  counterpartDiff?: PersistedCounterpartDiff | null
   createdAt: string
   updatedAt: string
+}
+
+export interface PersistedCounterpartDiff {
+  comparedAt: string | null
+  kind: 'counterpart' | 'reexport'
+  counterpartEvidenceId: string | null
+  counterpartFilename: string
+  summary: ChatDiffResult['summary']
+  aligned: AlignedDiffItem[]
 }
 
 export interface CustodyEvent {
@@ -298,7 +308,12 @@ export const updateCorroboration = (
 
 export const uploadCounterpart = (evidenceId: string, formData: FormData) =>
   api
-    .post<{ evidence: Evidence; diff: ChatDiffResult; trustLevel: 'LOW' | 'MEDIUM' | 'HIGH' }>(
+    .post<{
+      evidence: Evidence
+      diff: ChatDiffResult
+      counterpartDiff?: PersistedCounterpartDiff
+      trustLevel: 'LOW' | 'MEDIUM' | 'HIGH'
+    }>(
       `/evidence/${evidenceId}/counterpart`,
       formData,
       { headers: { 'Content-Type': 'multipart/form-data' } }
@@ -307,7 +322,12 @@ export const uploadCounterpart = (evidenceId: string, formData: FormData) =>
 
 export const uploadReexport = (evidenceId: string, formData: FormData) =>
   api
-    .post<{ evidence: Evidence; diff: ChatDiffResult; trustLevel: 'LOW' | 'MEDIUM' | 'HIGH' }>(
+    .post<{
+      evidence: Evidence
+      diff: ChatDiffResult
+      counterpartDiff?: PersistedCounterpartDiff
+      trustLevel: 'LOW' | 'MEDIUM' | 'HIGH'
+    }>(
       `/evidence/${evidenceId}/reexport`,
       formData,
       { headers: { 'Content-Type': 'multipart/form-data' } }
@@ -360,6 +380,18 @@ export const getTsr = (evidenceId: string) =>
       tsaProvider?: string | null
       tsaError?: string | null
     }>(`/evidence/${evidenceId}/tsr`)
+    .then((r) => r.data)
+
+export const retryTsa = (evidenceId: string) =>
+  api
+    .post<{
+      sha256: string
+      tsaToken: string | null
+      tsaTime: string | null
+      tsaStatus: 'pending' | 'verified' | 'failed' | string
+      tsaProvider?: string | null
+      tsaError?: string | null
+    }>(`/evidence/${evidenceId}/tsa/retry`)
     .then((r) => r.data)
 
 // ── Health ────────────────────────────────────────────────────────────────────

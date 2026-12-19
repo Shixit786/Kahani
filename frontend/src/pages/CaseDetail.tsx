@@ -463,7 +463,7 @@ export default function CaseDetail() {
               <table className="w-full text-left text-xs">
                 {/* Table Header */}
                 <thead>
-                  <tr className="border-b border-white/10 text-[11px] font-mono uppercase text-white/50 bg-black/30">
+                  <tr className="border-b border-white/10 text-[11px] font-mono uppercase text-white/50 bg-maroon-deep/50">
                     <th className="py-3.5 px-5">Filename</th>
                     <th className="py-3.5 px-4">SHA-256 Checksum</th>
                     <th className="py-3.5 px-4">Uploaded (IST)</th>

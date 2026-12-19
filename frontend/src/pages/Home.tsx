@@ -60,7 +60,7 @@ export default function Home() {
 
         {/* Headline: ~64px desktop / 38px mobile */}
         <h1 className="relative max-w-4xl text-[38px] sm:text-5xl lg:text-[64px] font-sans font-medium leading-[1.12] tracking-tight text-white mb-6">
-          <em className="font-serif-italic font-normal not-italic text-gold">Trusted</em>{' '}
+          <em className="font-serif-italic font-normal text-gold">Trusted</em>{' '}
           Evidence, Locked the Moment It Arrives
         </h1>
 

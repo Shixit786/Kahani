@@ -54,13 +54,16 @@ import {
   uploadReexport,
   getLegalRequestDraft,
   getTsr,
+  retryTsa,
   type Evidence,
   type CustodyEvent,
   type VerifyFileResult,
   type VerifyChainResult,
   type AnalysisResult,
   type ChatDiffResult,
+  type PersistedCounterpartDiff,
 } from '../lib/api'
+import { useAuth } from '../context/AuthContext'
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B'
@@ -137,6 +140,7 @@ function DiffHashDisplay({ original, current }: { original: string; current: str
 
 export default function EvidenceDetail() {
   const { id } = useParams<{ id: string }>()
+  const { user } = useAuth()
 
   const [evidence, setEvidence] = useState<Evidence | null>(null)
   const [custodyChain, setCustodyChain] = useState<CustodyEvent[]>([])
@@ -156,6 +160,7 @@ export default function EvidenceDetail() {
     tsaToken?: string | null
     tsaError?: string | null
   } | null>(null)
+  const [retryingTsa, setRetryingTsa] = useState(false)
 
   // Sender Map inputs
   const [phoneInputs, setPhoneInputs] = useState<Record<string, string>>({})
@@ -171,6 +176,7 @@ export default function EvidenceDetail() {
   // Compare / Diff State (Phase 5)
   const [diffSubTab, setDiffSubTab] = useState<'counterpart' | 'reexport'>('counterpart')
   const [diffResult, setDiffResult] = useState<ChatDiffResult | null>(null)
+  const [diffMeta, setDiffMeta] = useState<Pick<PersistedCounterpartDiff, 'comparedAt' | 'kind' | 'counterpartFilename'> | null>(null)
   const [uploadingDiff, setUploadingDiff] = useState(false)
 
   // Verify File State
@@ -204,6 +210,19 @@ export default function EvidenceDetail() {
       const data = await getEvidenceById(id)
       setEvidence(data.evidence)
       setCustodyChain(data.custodyChain)
+
+      // Hydrate persisted counterpart/re-export diff so reloads retain comparison
+      if (data.evidence.counterpartDiff?.summary && Array.isArray(data.evidence.counterpartDiff.aligned)) {
+        setDiffResult({
+          summary: data.evidence.counterpartDiff.summary,
+          aligned: data.evidence.counterpartDiff.aligned,
+        })
+        setDiffMeta({
+          comparedAt: data.evidence.counterpartDiff.comparedAt,
+          kind: data.evidence.counterpartDiff.kind,
+          counterpartFilename: data.evidence.counterpartDiff.counterpartFilename,
+        })
+      }
 
       // Fetch TSR status
       getTsr(id).then((t) => setTsrInfo(t)).catch(() => {})
@@ -387,12 +406,37 @@ export default function EvidenceDetail() {
       }
 
       setDiffResult(res.diff)
+      if (res.counterpartDiff) {
+        setDiffMeta({
+          comparedAt: res.counterpartDiff.comparedAt,
+          kind: res.counterpartDiff.kind,
+          counterpartFilename: res.counterpartDiff.counterpartFilename,
+        })
+      }
       toast.success(`${diffSubTab === 'counterpart' ? 'Counterpart' : 'Fresh re-export'} analyzed and diff generated!`)
       await loadEvidence()
     } catch (err: any) {
       toast.error(err.response?.data?.error || 'Failed to analyze diff')
     } finally {
       setUploadingDiff(false)
+    }
+  }
+
+  const handleRetryTsa = async () => {
+    if (!id) return
+    try {
+      setRetryingTsa(true)
+      const res = await retryTsa(id)
+      setTsrInfo(res)
+      if (res.tsaStatus === 'verified' && res.tsaToken) {
+        toast.success('RFC 3161 timestamp verified via FreeTSA')
+      } else {
+        toast.error(res.tsaError || `TSA status: ${res.tsaStatus}`)
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Failed to retry TSA timestamp')
+    } finally {
+      setRetryingTsa(false)
     }
   }
 
@@ -529,6 +573,20 @@ export default function EvidenceDetail() {
                       : 'Pending'}
                   </span>
                 </Badge>
+
+                {user?.role !== 'viewer' &&
+                  (tsrInfo?.tsaStatus === 'pending' || tsrInfo?.tsaStatus === 'failed') && (
+                    <button
+                      type="button"
+                      onClick={handleRetryTsa}
+                      disabled={retryingTsa}
+                      className="inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-[11px] font-medium bg-white/10 hover:bg-white/20 border border-gold/40 text-gold transition-colors disabled:opacity-50"
+                      title={tsrInfo?.tsaError || 'Request RFC 3161 timestamp from FreeTSA'}
+                    >
+                      <RefreshCw className={`w-3 h-3 ${retryingTsa ? 'animate-spin' : ''}`} />
+                      <span>{retryingTsa ? 'Anchoring...' : 'Retry TSA'}</span>
+                    </button>
+                  )}
               </div>
 
               <div className="flex items-center gap-4">
@@ -753,7 +811,7 @@ export default function EvidenceDetail() {
                       return (
                         <div
                           key={m.lineIndex}
-                          className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-center text-xs text-amber-300 font-medium"
+                          className="p-2.5 rounded-xl bg-status-warning/15 border border-status-warning/35 text-center text-xs text-cream font-medium"
                         >
                           ⚠️ {m.text} — Sender changed device or reinstalled WhatsApp
                         </div>
@@ -777,12 +835,12 @@ export default function EvidenceDetail() {
                         className={`group relative flex flex-col p-3 rounded-2xl max-w-lg transition-all ${
                           isDeleted
                             ? 'bg-white/5 border border-white/5 text-white/40 italic'
-                            : 'bg-white/[0.07] border border-white/10 hover:border-emerald-500/30'
+                            : 'bg-white/[0.06] border border-white/10 hover:border-gold/40'
                         }`}
                       >
                         {/* Bubble Header */}
                         <div className="flex items-center justify-between gap-2 mb-1 text-[11px]">
-                          <span className="font-semibold text-emerald-400/90">{m.sender}</span>
+                          <span className="font-semibold text-gold">{m.sender}</span>
                           <span className="text-white/30 font-mono text-[10px]">
                             {m.date} {m.time}
                           </span>
@@ -823,8 +881,8 @@ export default function EvidenceDetail() {
             {/* TAB 2: Forensic Report (Red Flags) */}
             {forensicTab === 'report' && (
               <Card className="p-6 bg-surface border-white/10 space-y-4">
-                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 shrink-0 text-amber-400" />
+                <div className="p-3 rounded-xl bg-status-warning/15 border border-status-warning/35 text-xs text-cream flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0 text-status-warning" />
                   <span>
                     <strong>Forensic Notice:</strong> Red flags guide the expert — they do not prove fabrication. Every anomaly should be corroborated with CDR or device images.
                   </span>
@@ -839,17 +897,17 @@ export default function EvidenceDetail() {
                     analysis.redFlags.map((flag) => (
                       <div
                         key={flag.id}
-                        className="p-4 rounded-xl bg-black/40 border border-white/5 space-y-1.5"
+                        className="p-4 rounded-xl bg-maroon-deep/55 border border-white/10 space-y-1.5"
                       >
                         <div className="flex items-center justify-between">
                           <h4 className="text-sm font-semibold text-white">{flag.title}</h4>
                           <span
                             className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold ${
                               flag.severity === 'HIGH'
-                                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                ? 'bg-status-tampered/20 text-[#F8B4B7] border border-status-tampered/40'
                                 : flag.severity === 'MEDIUM'
-                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+                                ? 'bg-status-warning/20 text-cream border border-status-warning/40'
+                                : 'bg-white/10 text-cream/90 border border-white/20'
                             }`}
                           >
                             {flag.severity} SEVERITY
@@ -885,7 +943,7 @@ export default function EvidenceDetail() {
                     return (
                       <div
                         key={s.label}
-                        className="p-4 rounded-xl bg-black/40 border border-white/5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                        className="p-4 rounded-xl bg-maroon-deep/55 border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4"
                       >
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
@@ -963,8 +1021,8 @@ export default function EvidenceDetail() {
                         key={item.key}
                         className={`p-3.5 rounded-xl border flex items-center justify-between gap-4 transition-all ${
                           isDone
-                            ? 'bg-emerald-500/5 border-emerald-500/30'
-                            : 'bg-black/30 border-white/5'
+                            ? 'bg-status-verified/10 border-status-verified/35'
+                            : 'bg-maroon-deep/45 border-white/10'
                         }`}
                       >
                         <div className="space-y-0.5">
@@ -973,8 +1031,8 @@ export default function EvidenceDetail() {
                             <span
                               className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold ${
                                 isDone
-                                  ? 'bg-emerald-500/20 text-emerald-300'
-                                  : 'bg-white/5 text-white/40'
+                                  ? 'bg-status-verified/20 text-[#9ADEC2]'
+                                  : 'bg-white/10 text-white/60'
                               }`}
                             >
                               {isDone ? 'COMPLETED' : 'PENDING'}
@@ -1063,6 +1121,14 @@ export default function EvidenceDetail() {
                 {/* Diff Result View */}
                 {diffResult && (
                   <div className="space-y-4 pt-3">
+                    {diffMeta && (
+                      <div className="text-[11px] text-ink/65 font-mono flex flex-wrap items-center justify-between gap-2 px-1">
+                        <span>
+                          Saved {diffMeta.kind} comparison: <strong className="text-ink">{diffMeta.counterpartFilename || 'linked export'}</strong>
+                        </span>
+                        {diffMeta.comparedAt && <span>Compared: {diffMeta.comparedAt}</span>}
+                      </div>
+                    )}
                     {/* Summary Bar */}
                     <div className="grid grid-cols-4 gap-2 text-center text-xs">
                       <div className="p-2.5 rounded-xl bg-white border border-cream-deep text-ink">

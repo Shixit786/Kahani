@@ -95,7 +95,7 @@ export default function Cases() {
               </Badge>
             </div>
             <h1 className="text-3xl sm:text-5xl font-sans font-medium text-white tracking-tight">
-              Your <em className="font-serif-italic font-normal not-italic text-gold">Cases</em>
+              Your <em className="font-serif-italic font-normal text-gold">Cases</em>
             </h1>
             <p className="text-sm text-white/75 mt-1 font-sans font-light">
               Cryptographically sealed electronic evidence registers and tamper-evident custody chains

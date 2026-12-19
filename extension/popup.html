@@ -49,6 +49,40 @@
       border: 1px solid #E4D9CA;
       letter-spacing: 0.5px;
     }
+    .user-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 14px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.10);
+      font-size: 11px;
+    }
+    #userLabel {
+      color: #EFE7DC;
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #logoutBtn {
+      background: transparent;
+      border: 1px solid rgba(201,163,91,0.45);
+      color: #C9A35B;
+      border-radius: 9999px;
+      padding: 3px 9px;
+      font-size: 10px;
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    #logoutBtn:hover {
+      background: rgba(201,163,91,0.14);
+    }
     .form-group {
       margin-bottom: 14px;
     }
@@ -79,7 +113,7 @@
       background: #2A070B;
       color: #FFFFFF;
     }
-    button#captureBtn {
+    button.primary-btn {
       width: 100%;
       background: #FFFFFF;
       color: #3A0A10;
@@ -98,18 +132,19 @@
       transition: all 0.2s ease;
       margin-top: 6px;
     }
-    button#captureBtn:hover {
+    button.primary-btn:hover {
       background: #EFE7DC;
       transform: translateY(-1px);
       box-shadow: 0 6px 18px rgba(0,0,0,0.3);
     }
-    button#captureBtn:disabled {
+    button.primary-btn:disabled {
       background: rgba(255,255,255,0.12);
       color: rgba(255,255,255,0.35);
       cursor: not-allowed;
       transform: none;
       box-shadow: none;
     }
+    .hidden { display: none !important; }
     #status {
       margin-top: 14px;
       padding: 14px;
@@ -153,6 +188,12 @@
     a.link:hover {
       color: #C9A35B;
     }
+    .hint {
+      font-size: 10px;
+      color: rgba(255,255,255,0.55);
+      margin-top: 8px;
+      line-height: 1.4;
+    }
   </style>
 </head>
 <body>
@@ -170,21 +211,42 @@
     <div class="badge">SEC 63 BSA</div>
   </div>
 
-  <div class="form-group">
-    <label for="caseSelect">Target Case Matter</label>
-    <select id="caseSelect">
-      <option value="">Loading active cases...</option>
-    </select>
+  <!-- Login View -->
+  <div id="loginSection" class="hidden">
+    <form id="loginForm">
+      <div class="form-group">
+        <label for="emailInput">Account Email</label>
+        <input type="email" id="emailInput" placeholder="officer@kahani.local" required />
+      </div>
+      <div class="form-group">
+        <label for="passwordInput">Password</label>
+        <input type="password" id="passwordInput" placeholder="Enter password" required />
+      </div>
+      <button type="submit" id="loginBtn" class="primary-btn">
+        Sign In
+      </button>
+      <p class="hint">Captures are attributed directly to your signed-in Kahani account.</p>
+    </form>
   </div>
 
-  <div class="form-group">
-    <label for="capturedBy">Investigator / Custodian Name</label>
-    <input type="text" id="capturedBy" placeholder="e.g. Insp. R. Verma" value="Investigator" />
-  </div>
+  <!-- Capture View -->
+  <div id="captureSection" class="hidden">
+    <div class="user-bar">
+      <span id="userLabel">Signed in</span>
+      <button type="button" id="logoutBtn">Logout</button>
+    </div>
 
-  <button id="captureBtn">
-    <span>Capture Last 10 Messages</span>
-  </button>
+    <div class="form-group">
+      <label for="caseSelect">Target Case Matter</label>
+      <select id="caseSelect">
+        <option value="">Loading active cases...</option>
+      </select>
+    </div>
+
+    <button id="captureBtn" class="primary-btn">
+      <span>Capture Last 10 Messages</span>
+    </button>
+  </div>
 
   <div id="status"></div>
 

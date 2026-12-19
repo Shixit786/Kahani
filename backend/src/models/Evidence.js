@@ -135,6 +135,29 @@ const evidenceSchema = new mongoose.Schema(
       ref: 'Evidence',
       default: null,
     },
+    // Persisted latest counterpart / re-export diff result
+    counterpartDiff: {
+      type: {
+        comparedAt: { type: String, default: null },
+        kind: { type: String, enum: ['counterpart', 'reexport'], default: 'counterpart' },
+        counterpartEvidenceId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'Evidence',
+          default: null,
+        },
+        counterpartFilename: { type: String, default: '' },
+        summary: {
+          totalOriginal: { type: Number, default: 0 },
+          totalCounterpart: { type: Number, default: 0 },
+          unchanged: { type: Number, default: 0 },
+          modified: { type: Number, default: 0 },
+          removed: { type: Number, default: 0 },
+          added: { type: Number, default: 0 },
+        },
+        aligned: { type: mongoose.Schema.Types.Mixed, default: [] },
+      },
+      default: null,
+    },
     // RFC 3161 Timestamp token (evidence file hash)
     tsaToken: {
       type: String,
