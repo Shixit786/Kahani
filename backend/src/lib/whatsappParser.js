@@ -2,18 +2,126 @@ import crypto from 'crypto';
 
 /**
  * WhatsApp Chat Forensic Parser
- * Parses both Android ("24/10/26, 10:15 pm - Name: text")
- * and iOS ("[24/10/26, 10:15:03 PM] Name: text") formats.
- * Normalizes multi-line messages, computes line-level SHA-256 hashes,
- * and detects forensic red flags.
+ * Parses:
+ *  - Android ("24/10/26, 10:15 pm - Name: text")
+ *  - iOS / Standard bracketed ("[24/10/26, 10:15:03 PM] Name: text")
+ *  - WhatsApp Web bracketed ("[10:15 pm, 24/10/2026] Name: text")
+ * Normalizes multi-line messages and timestamp Unicode spaces (U+202F / U+00A0),
+ * computes line-level SHA-256 hashes, handles 12h/24h times and DMY/MDY locale
+ * ambiguity, and detects forensic red flags.
  */
 
-// Regex patterns for message header detection
-// Android: 24/10/26, 10:15 pm - Sender: Message or 24/10/2026, 10:15:22 - Sender: Message
-const ANDROID_HEADER_REGEX = /^(\d{1,2}\/\d{1,2}\/\d{2,4}),?\s+(\d{1,2}:\d{2}(?::\d{2})?(?:[\s\u202F]?[apAP][mM])?)\s+-\s+(.+)$/;
+const DATE_PATTERN = '\\d{1,2}\\/\\d{1,2}\\/\\d{2,4}';
+const TIME_PATTERN = '\\d{1,2}:\\d{2}(?::\\d{2})?(?:[ \\u202F\\u00A0]?[apAP][mM])?';
 
-// iOS: [24/10/26, 10:15:03 PM] Sender: Message
-const IOS_HEADER_REGEX = /^\[(\d{1,2}\/\d{1,2}\/\d{2,4}),?\s+(\d{1,2}:\d{2}(?::\d{2})?(?:[\s\u202F]?[apAP][mM])?)\]\s+(.+)$/;
+// Android: 24/10/26, 10:15 pm - Sender: Message or 24/10/2026, 22:15:22 - Sender: Message
+const ANDROID_HEADER_REGEX = new RegExp(
+  `^(${DATE_PATTERN}),?[ \\u00A0]+(${TIME_PATTERN})[ \\u00A0]+-[ \\u00A0]+(.+)$`
+);
+
+// iOS / standard bracketed [date, time]: [24/10/26, 10:15:03 PM] Sender: Message
+// Also permits optional " - " after "]" seen in some exported system lines
+const IOS_HEADER_REGEX = new RegExp(
+  `^\\[(${DATE_PATTERN}),?[ \\u00A0]+(${TIME_PATTERN})\\][ \\u00A0]+(?:-\\s+)?(.+)$`
+);
+
+// WhatsApp Web bracketed [time, date]: [10:15 pm, 24/10/2026] Sender: Message
+const WEB_HEADER_REGEX = new RegExp(
+  `^\\[(${TIME_PATTERN}),?[ \\u00A0]+(${DATE_PATTERN})\\][ \\u00A0]+(?:-\\s+)?(.+)$`
+);
+
+// Genuinely suspicious invisible / zero-width / bidirectional override characters.
+// Intentionally excludes U+202F/U+00A0 in timestamps and U+200D (ZWJ used by composite emojis).
+const SUSPICIOUS_INVISIBLE_REGEX = /[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
+
+/**
+ * Normalize legitimate non-breaking spaces (U+202F, U+00A0) inside a timestamp
+ * string to standard ASCII space so downstream hashing and parsing are consistent.
+ */
+function normalizeTimestamp(rawTime) {
+  return rawTime.replace(/[\u202F\u00A0]/g, ' ').trim();
+}
+
+/**
+ * Determine whether dates in parsed entries follow DMY, MDY, MIXED, or AMBIGUOUS order.
+ */
+function detectDateOrder(entries) {
+  let seenDmyOnly = false;
+  let seenMdyOnly = false;
+
+  for (const m of entries) {
+    const parts = m.date.split('/');
+    if (parts.length !== 3) continue;
+    const first = parseInt(parts[0], 10);
+    const second = parseInt(parts[1], 10);
+    if (Number.isNaN(first) || Number.isNaN(second)) continue;
+
+    if (first > 12 && second <= 12) seenDmyOnly = true;
+    else if (second > 12 && first <= 12) seenMdyOnly = true;
+  }
+
+  if (seenDmyOnly && seenMdyOnly) return 'MIXED';
+  if (seenMdyOnly) return 'MDY';
+  if (seenDmyOnly) return 'DMY';
+  return 'AMBIGUOUS';
+}
+
+/**
+ * Parse date + normalized 12h/24h time string into epoch milliseconds.
+ * Falls back to DMY when dateOrder is AMBIGUOUS or MIXED (Indian/BSA default).
+ */
+function parseDateTimeMs(dateStr, timeStr, dateOrder = 'DMY') {
+  const dateParts = dateStr.split('/');
+  if (dateParts.length !== 3) return null;
+
+  let year = parseInt(dateParts[2], 10);
+  if (Number.isNaN(year)) return null;
+  if (year < 100) year += 2000;
+
+  const p0 = parseInt(dateParts[0], 10);
+  const p1 = parseInt(dateParts[1], 10);
+  if (Number.isNaN(p0) || Number.isNaN(p1)) return null;
+
+  let day = p0;
+  let month = p1;
+  if (dateOrder === 'MDY' || (dateOrder === 'MIXED' && p1 > 12 && p0 <= 12)) {
+    month = p0;
+    day = p1;
+  }
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+
+  if (timeStr) {
+    const tMatch = normalizeTimestamp(timeStr).match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([apAP][mM]))?$/);
+    if (tMatch) {
+      hour = parseInt(tMatch[1], 10);
+      minute = parseInt(tMatch[2], 10);
+      second = tMatch[3] ? parseInt(tMatch[3], 10) : 0;
+      const meridiem = tMatch[4]?.toLowerCase();
+      if (meridiem === 'pm' && hour < 12) hour += 12;
+      else if (meridiem === 'am' && hour === 12) hour = 0;
+    }
+  }
+
+  const dt = new Date(year, month - 1, day, hour, minute, second);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt.getTime();
+}
+
+function recordSuspiciousChars(text, lineNumber, hitsMap) {
+  if (!text) return;
+  SUSPICIOUS_INVISIBLE_REGEX.lastIndex = 0;
+  let m;
+  while ((m = SUSPICIOUS_INVISIBLE_REGEX.exec(text)) !== null) {
+    const code = `U+${m[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
+    if (!hitsMap.has(code)) hitsMap.set(code, new Set());
+    hitsMap.get(code).add(lineNumber);
+  }
+}
 
 export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
   if (!rawText || typeof rawText !== 'string') {
@@ -24,10 +132,13 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
       deletions: 0,
       edits: 0,
       systemEvents: 0,
+      dateOrder: 'AMBIGUOUS',
     };
   }
 
-  const lines = rawText.split(/\r?\n/);
+  // Strip a single leading UTF-8 BOM if present at the very start of the file
+  const sanitizedText = rawText.charCodeAt(0) === 0xfeff ? rawText.slice(1) : rawText;
+  const lines = sanitizedText.split(/\r?\n/);
   const parsedEntries = [];
   let currentEntry = null;
   const unparseableLines = [];
@@ -38,6 +149,7 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
   let iosFormatCount = 0;
   let u202fSpaceCount = 0;
   let normalSpaceCount = 0;
+  const suspiciousUnicodeHits = new Map(); // codePoint -> Set(lineNumbers)
   let editedCount = 0;
   let deletedCount = 0;
   let systemEventCount = 0;
@@ -48,23 +160,35 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
     const line = lines[i];
     if (!line.trim()) continue;
 
-    // Check for U+202F narrow no-break space
-    if (line.includes('\u202F')) u202fSpaceCount++;
-    if (/\s[apAP][mM]/.test(line)) normalSpaceCount++;
-
     let match = line.match(ANDROID_HEADER_REGEX);
     let format = 'android';
+    let datePart = '';
+    let rawTimePart = '';
+    let rest = '';
 
-    if (!match) {
-      match = line.match(IOS_HEADER_REGEX);
+    if (match) {
+      [, datePart, rawTimePart, rest] = match;
+    } else if ((match = line.match(IOS_HEADER_REGEX))) {
       format = 'ios';
+      [, datePart, rawTimePart, rest] = match;
+    } else if ((match = line.match(WEB_HEADER_REGEX))) {
+      format = 'ios';
+      [, rawTimePart, datePart, rest] = match;
     }
 
     if (match) {
       if (format === 'android') androidFormatCount++;
       if (format === 'ios') iosFormatCount++;
 
-      const [, datePart, timePart, rest] = match;
+      // Only compare U+202F vs literal ASCII space before AM/PM inside timestamp headers
+      // (JS \s includes \u202F, so using a literal space avoids false positives).
+      if (/\u202F[apAP][mM]/.test(rawTimePart)) {
+        u202fSpaceCount++;
+      } else if (/ [apAP][mM]/.test(rawTimePart)) {
+        normalSpaceCount++;
+      }
+
+      const timePart = normalizeTimestamp(rawTimePart);
       const colonIdx = rest.indexOf(': ');
 
       let sender = '';
@@ -80,6 +204,10 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
         sender = 'System';
         text = rest.trim();
       }
+
+      // Check for suspicious invisible / bidi characters in sender or message body
+      recordSuspiciousChars(sender, i + 1, suspiciousUnicodeHits);
+      recordSuspiciousChars(text, i + 1, suspiciousUnicodeHits);
 
       // Check for encryption header
       if (
@@ -122,7 +250,7 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
       }
 
       // Compute normalized line hash
-      const normalizedStr = `${datePart.trim()}|${timePart.trim()}|${sender.trim()}|${text.trim()}`;
+      const normalizedStr = `${datePart.trim()}|${timePart}|${sender.trim()}|${text.trim()}`;
       const lineHash = crypto.createHash('sha256').update(normalizedStr).digest('hex');
 
       if (currentEntry) {
@@ -132,13 +260,22 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
       currentEntry = {
         lineIndex: i + 1,
         date: datePart.trim(),
-        time: timePart.trim(),
+        time: timePart,
         sender: sender.trim(),
         text: text,
         type,
         lineHash,
       };
+    } else if (
+      !currentEntry &&
+      line.includes('Messages and calls are end-to-end encrypted')
+    ) {
+      // Bare encryption header line (emitted by WhatsApp Web/Desktop & Kahani extension)
+      hasEncryptionHeader = true;
+      systemEventCount++;
+      recordSuspiciousChars(line, i + 1, suspiciousUnicodeHits);
     } else {
+      recordSuspiciousChars(line, i + 1, suspiciousUnicodeHits);
       // Continuation of previous message (multi-line message)
       if (currentEntry) {
         currentEntry.text += '\n' + line;
@@ -195,13 +332,26 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
     });
   }
 
-  // Flag 3: Mixed U+202F vs standard space before am/pm
+  // Flag 3: Mixed U+202F vs standard ASCII space before am/pm in timestamp headers
   if (u202fSpaceCount > 0 && normalSpaceCount > 0) {
     redFlags.push({
       id: 'mixed_unicode_spaces',
       severity: 'MEDIUM',
       title: 'Mixed Unicode Space Encodings',
-      description: `File mixes standard spaces (${normalSpaceCount}) and narrow non-breaking spaces U+202F (${u202fSpaceCount}). This often occurs when copy-pasting from multiple sources.`,
+      description: `Timestamp headers mix standard spaces (${normalSpaceCount}) and narrow non-breaking spaces U+202F (${u202fSpaceCount}) before AM/PM. This often occurs when copy-pasting from multiple sources.`,
+    });
+  }
+
+  // Flag 3b: Suspicious invisible / zero-width / bidirectional override characters in message content
+  if (suspiciousUnicodeHits.size > 0) {
+    const details = Array.from(suspiciousUnicodeHits.entries())
+      .map(([code, lineSet]) => `${code} (line ${Array.from(lineSet).slice(0, 5).join(', ')})`)
+      .join('; ');
+    redFlags.push({
+      id: 'suspicious_unicode_chars',
+      severity: 'HIGH',
+      title: 'Suspicious Invisible / Bidi Control Characters',
+      description: `Detected hidden zero-width or bidirectional formatting characters outside timestamp headers: ${details}. These can obscure or spoof displayed text.`,
     });
   }
 
@@ -256,27 +406,37 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
     });
   }
 
-  // Flag 9: Chronological order check
+  // Detect date order locale (DMY / MDY / MIXED / AMBIGUOUS)
+  const dateOrder = detectDateOrder(parsedEntries);
+  if (dateOrder === 'MIXED') {
+    redFlags.push({
+      id: 'date_order_mixed',
+      severity: 'HIGH',
+      title: 'Mixed DD/MM and MM/DD Date Formats',
+      description:
+        'Chat contains dates that require both DD/MM and MM/DD interpretation. A native export uses one consistent locale format.',
+    });
+  } else if (dateOrder === 'AMBIGUOUS' && parsedEntries.length > 0) {
+    redFlags.push({
+      id: 'date_format_ambiguous',
+      severity: 'LOW',
+      title: 'Ambiguous Date Order (DD/MM vs MM/DD)',
+      description:
+        'All dates have day and month values ≤ 12, so DD/MM and MM/DD cannot be distinguished automatically. Defaulted to DD/MM (Indian locale).',
+    });
+  }
+
+  // Flag 9: Chronological order check (uses date + 12h/24h time-of-day)
   let isNonChronological = false;
-  let prevTimestamp = 0;
+  let prevTimestamp = null;
   for (const m of parsedEntries) {
-    // Attempt parse
-    try {
-      const parts = m.date.split('/');
-      if (parts.length === 3) {
-        let year = parseInt(parts[2], 10);
-        if (year < 100) year += 2000;
-        const month = parseInt(parts[1], 10) - 1;
-        const day = parseInt(parts[0], 10);
-        const curDate = new Date(year, month, day).getTime();
-        if (prevTimestamp && curDate < prevTimestamp) {
-          isNonChronological = true;
-          break;
-        }
-        prevTimestamp = curDate;
+    const curDate = parseDateTimeMs(m.date, m.time, dateOrder);
+    if (curDate !== null) {
+      if (prevTimestamp !== null && curDate < prevTimestamp) {
+        isNonChronological = true;
+        break;
       }
-    } catch {
-      // ignore date parse error
+      prevTimestamp = curDate;
     }
   }
 
@@ -291,25 +451,18 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
 
   // Flag 10: >24h gap between last message and upload date
   if (parsedEntries.length > 0) {
-    try {
-      const last = parsedEntries[parsedEntries.length - 1];
-      const parts = last.date.split('/');
-      if (parts.length === 3) {
-        let year = parseInt(parts[2], 10);
-        if (year < 100) year += 2000;
-        const lastMsgDate = new Date(year, parseInt(parts[1], 10) - 1, parseInt(parts[0], 10));
-        const diffHours = (uploadDate.getTime() - lastMsgDate.getTime()) / (1000 * 60 * 60);
-        if (diffHours > 24) {
-          redFlags.push({
-            id: 'export_delay',
-            severity: 'LOW',
-            title: `Export Gap (>24h)`,
-            description: `Last message occurred ${Math.floor(diffHours / 24)} day(s) before upload into repository. Verify if subsequent messages were omitted.`,
-          });
-        }
+    const last = parsedEntries[parsedEntries.length - 1];
+    const lastMsgMs = parseDateTimeMs(last.date, last.time, dateOrder);
+    if (lastMsgMs !== null) {
+      const diffHours = (uploadDate.getTime() - lastMsgMs) / (1000 * 60 * 60);
+      if (diffHours > 24) {
+        redFlags.push({
+          id: 'export_delay',
+          severity: 'LOW',
+          title: `Export Gap (>24h)`,
+          description: `Last message occurred ${Math.floor(diffHours / 24)} day(s) before upload into repository. Verify if subsequent messages were omitted.`,
+        });
       }
-    } catch {
-      // Ignore
     }
   }
 
@@ -320,5 +473,6 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
     deletions: deletedCount,
     edits: editedCount,
     systemEvents: systemEventCount,
+    dateOrder,
   };
 }

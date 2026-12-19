@@ -151,16 +151,32 @@ function extractWhatsAppChat() {
       `Messages and calls are end-to-end encrypted. No one outside of this chat, not even WhatsApp, can read or listen to them.`,
     ];
 
+    function normalizeWebHeader(preText) {
+      // WhatsApp Web data-pre-plain-text typically uses "[time, date] Sender: "
+      // Convert to standard WhatsApp bracketed "[date, time] Sender: " format.
+      const m = preText.match(
+        /^\[(\d{1,2}:\d{2}(?::\d{2})?(?:[ \u202F\u00A0]?[apAP][mM])?),[ \u00A0]+(\d{1,2}\/\d{1,2}\/\d{2,4})\][ \u00A0]+(.*)$/
+      );
+      if (m) {
+        const time = m[1].replace(/[\u202F\u00A0]/g, ' ').trim();
+        const date = m[2].trim();
+        const senderPrefix = m[3];
+        return `[${date}, ${time}] ${senderPrefix}`;
+      }
+      // Already in "[date, time]" or unrecognized format — normalize timestamp NBSP if present
+      return preText.replace(/[\u202F\u00A0]/g, ' ');
+    }
+
     last10.forEach((el) => {
       const preText = el.getAttribute('data-pre-plain-text') || '';
-      // Example preText: "[10:15 pm, 24/10/2026] Rahul: "
+      const normalizedHeader = normalizeWebHeader(preText);
       const textSpan = el.querySelector('.selectable-text') || el;
       const text = textSpan.textContent.trim();
 
-      // Format as standard export: [date, time] Sender: Text
-      txtLines.push(`${preText}${text}`);
+      // Standard export format: [date, time] Sender: Text
+      txtLines.push(`${normalizedHeader}${text}`);
       messages.push({
-        header: preText,
+        header: normalizedHeader,
         text,
       });
     });
