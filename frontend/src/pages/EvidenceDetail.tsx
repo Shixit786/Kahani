@@ -46,7 +46,7 @@ import {
   verifyChain,
   demoTamper,
   addCustodyEvent,
-  getCertificateUrl,
+  downloadCertificateBlob,
   getAnalysis,
   updateSenderMap,
   updateCorroboration,
@@ -585,16 +585,17 @@ export default function EvidenceDetail() {
 
             {/* Certificate Download Button (Phase 3 Draft requirement) */}
             <div className="shrink-0 flex flex-col gap-2.5 lg:w-72">
-              <a
-                href={getCertificateUrl(evidence._id)}
-                target="_blank"
-                rel="noreferrer"
-                className="w-full"
+              <Button
+                size="md"
+                className="w-full justify-center"
+                onClick={() => {
+                  downloadCertificateBlob(evidence._id).catch((err) => {
+                    toast.error(err.response?.data?.error || 'Failed to download certificate')
+                  })
+                }}
               >
-                <Button size="md" className="w-full justify-center">
-                  <span>Download Certificate (Draft)</span>
-                </Button>
-              </a>
+                <span>Download Certificate (Draft)</span>
+              </Button>
               <p className="text-[11px] text-ink font-medium text-center leading-tight bg-cream p-2.5 rounded-xl border border-cream-deep">
                 Draft — must be reviewed and signed by party & expert (Section 63 BSA)
               </p>

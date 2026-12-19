@@ -4,6 +4,7 @@ import Evidence from '../models/Evidence.js';
 import CustodyEvent from '../models/CustodyEvent.js';
 import { sha256Buffer, appendCustodyEvent, verifyChain as verifyChainUtil } from '../lib/integrity.js';
 import { buildPublicVerifyPayload } from '../lib/security.js';
+import { deriveActor } from '../lib/auth.js';
 
 // Memory storage — we only need the buffer for hashing
 const memUpload = multer({
@@ -25,14 +26,14 @@ export async function verifyFile(req, res, next) {
 
       const currentHash = sha256Buffer(req.file.buffer);
       const match = currentHash === evidence.sha256;
-      const actor = req.body.actor?.trim() || 'Verifier';
+      const { actor, actorRole, userId, userRole } = deriveActor(req.user);
 
-      // Always append a verification custody event
+      // Always append a verification custody event attributed to authenticated user
       await appendCustodyEvent(evidence._id, {
         action: `Integrity verification: ${match ? 'MATCH' : 'MISMATCH'}`,
         actor,
-        actorRole: 'Expert',
-        details: `Submitted file hash: ${currentHash}. Stored hash: ${evidence.sha256}.`,
+        actorRole,
+        details: `Submitted file hash: ${currentHash}. Stored hash: ${evidence.sha256}. User: ${userId} (${userRole}).`,
       });
 
       res.json({

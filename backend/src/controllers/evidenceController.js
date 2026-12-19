@@ -7,6 +7,7 @@ import CustodyEvent from '../models/CustodyEvent.js';
 import { sha256File, appendCustodyEvent } from '../lib/integrity.js';
 import { anchorEvidenceHash, anchorChainHead } from '../lib/tsa.js';
 import { isValidObjectId } from '../lib/security.js';
+import { deriveActor } from '../lib/auth.js';
 
 // ---------------------------------------------------------------------------
 // Multer — disk storage with dynamic destination
@@ -66,17 +67,17 @@ export async function uploadEvidence(req, res, next) {
         return res.status(404).json({ error: 'Case not found' });
       }
 
-      // 2. Validate required fields
+      // 2. Validate required fields (actor attribution comes strictly from req.user)
       const {
         clientSha256,
         deviceType,
         makeModel,
         serialNo,
         deviceId,
-        uploadedBy,
         notes,
         declarationAccepted,
       } = req.body;
+      const { actor: actorName, actorRole, userId, userRole } = deriveActor(req.user);
 
       // Enforce BNS declaration
       const isDeclared = declarationAccepted === 'true' || declarationAccepted === true;
@@ -86,11 +87,6 @@ export async function uploadEvidence(req, res, next) {
           error:
             'Declaration required: You must declare that this evidence is genuine under Bharatiya Sakshya Adhiniyam / BNS.',
         });
-      }
-
-      if (!uploadedBy?.trim()) {
-        fs.unlinkSync(storagePath);
-        return res.status(400).json({ error: 'uploadedBy is required' });
       }
 
       const validDeviceTypes = ['Computer', 'Mobile', 'Flash Drive', 'Cloud', 'Other'];
@@ -134,7 +130,7 @@ export async function uploadEvidence(req, res, next) {
         serialNo: serialNo ?? '',
         deviceId: deviceId ?? '',
         notes: notes ?? '',
-        uploadedBy,
+        uploadedBy: actorName,
         storagePath,
         declarationAccepted: true,
         uploaderIp,
@@ -142,11 +138,11 @@ export async function uploadEvidence(req, res, next) {
       });
 
       // 6. Append genesis custody event (append-only, single authorised path)
-      const custodyDetails = `SHA-256: ${serverSha256} | Declaration: Genuine evidence under BNS accepted | IP: ${uploaderIp} | Client: ${userAgent.slice(0, 80)}`;
+      const custodyDetails = `SHA-256: ${serverSha256} | User: ${userId} (${userRole}) | Declaration: Genuine evidence under BNS accepted | IP: ${uploaderIp} | Client: ${userAgent.slice(0, 80)}`;
       const custodyEvent = await appendCustodyEvent(evidence._id, {
         action: 'Evidence received & hash locked',
-        actor: uploadedBy,
-        actorRole: 'Party',
+        actor: actorName,
+        actorRole,
         details: custodyDetails,
       });
 

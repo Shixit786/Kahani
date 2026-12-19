@@ -15,8 +15,10 @@ import { connectDB } from './config/db.js';
 import Case from './models/Case.js';
 import Evidence from './models/Evidence.js';
 import CustodyEvent from './models/CustodyEvent.js';
+import User from './models/User.js';
 import { sha256Buffer, appendCustodyEvent, nowIST } from './lib/integrity.js';
 import { parseWhatsAppChat } from './lib/whatsappParser.js';
+import { hashPassword } from './lib/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -57,6 +59,40 @@ async function seed() {
   console.log('[SEED] Connecting to MongoDB…');
   await connectDB();
   console.log('[SEED] Connected ✓');
+
+  // ── 0. Idempotently seed local dev demo accounts ─────────────────────────
+  const officerEmail = 'officer@kahani.local';
+  const viewerEmail = 'viewer@kahani.local';
+  const officerPassword = process.env.SEED_OFFICER_PASSWORD || 'Officer@123';
+  const viewerPassword = process.env.SEED_VIEWER_PASSWORD || 'Viewer@123';
+
+  await User.findOneAndUpdate(
+    { email: officerEmail },
+    {
+      $setOnInsert: {
+        name: 'Insp. R. Verma',
+        email: officerEmail,
+        passwordHash: hashPassword(officerPassword),
+        role: 'investigating_officer',
+        badgeOrOrg: 'Cyber Crime Investigation Unit',
+      },
+    },
+    { upsert: true, new: true }
+  );
+
+  await User.findOneAndUpdate(
+    { email: viewerEmail },
+    {
+      $setOnInsert: {
+        name: 'Court Registry Viewer',
+        email: viewerEmail,
+        passwordHash: hashPassword(viewerPassword),
+        role: 'viewer',
+        badgeOrOrg: 'District Court Registry',
+      },
+    },
+    { upsert: true, new: true }
+  );
 
   // ── 1. Idempotency cleanup ───────────────────────────────────────────────
   const existingCase = await Case.findOne({ title: SEED_CASE_TITLE });
@@ -221,6 +257,10 @@ async function seed() {
   console.log(`  Master Ev.  : ${masterEvidence._id}`);
   console.log(`  Counterpart : ${cpEvidence._id}`);
   console.log(`  Master Hash : ${masterSha256}`);
+  console.log('─'.repeat(60));
+  console.log('  Local dev demo accounts (override via SEED_OFFICER_PASSWORD / SEED_VIEWER_PASSWORD):');
+  console.log(`    Officer (read/write): ${officerEmail}  [role: investigating_officer]`);
+  console.log(`    Viewer  (read-only) : ${viewerEmail}   [role: viewer]`);
   console.log('─'.repeat(60));
 
   process.exit(0);

@@ -13,8 +13,12 @@ import {
 import Evidence from '../models/Evidence.js';
 import { anchorEvidenceHash, anchorChainHead } from '../lib/tsa.js';
 import { requireObjectIdParam } from '../lib/security.js';
+import { requireAuth, requireRole } from '../lib/auth.js';
 
 const router = Router();
+
+// All internal evidence endpoints require authentication; viewer role is read-only
+router.use(requireAuth);
 
 // Validate :id param on all evidence routes before any controller/multer runs
 router.param('id', requireObjectIdParam('id'));
@@ -23,10 +27,10 @@ router.param('id', requireObjectIdParam('id'));
 router.get('/:id', getEvidence);
 
 // Custody events
-router.post('/:id/events', addCustodyEvent);
+router.post('/:id/events', requireRole('investigating_officer', 'submitter'), addCustodyEvent);
 
 // Integrity checks
-router.post('/:id/verify-file', verifyFile);
+router.post('/:id/verify-file', requireRole('investigating_officer', 'submitter'), verifyFile);
 router.get('/:id/verify-chain', verifyChain);
 
 // Section 63 BSA certificate PDF
@@ -34,12 +38,12 @@ router.get('/:id/certificate', getCertificate);
 
 // Phase 4: Forensics Analysis & Sender Map
 router.get('/:id/analysis', getAnalysis);
-router.post('/:id/sender-map', updateSenderMap);
+router.post('/:id/sender-map', requireRole('investigating_officer', 'submitter'), updateSenderMap);
 
 // Phase 5: Corroboration & Counterpart/Reexport Diff
-router.post('/:id/corroboration/:item', updateCorroboration);
-router.post('/:id/counterpart', uploadCounterpartOrReexport);
-router.post('/:id/reexport', uploadCounterpartOrReexport);
+router.post('/:id/corroboration/:item', requireRole('investigating_officer'), updateCorroboration);
+router.post('/:id/counterpart', requireRole('investigating_officer', 'submitter'), uploadCounterpartOrReexport);
+router.post('/:id/reexport', requireRole('investigating_officer', 'submitter'), uploadCounterpartOrReexport);
 router.get('/:id/legal-request', getLegalRequestDraft);
 
 // Phase 7: RFC 3161 TSR Token (honest status — never claims verified without a token)
@@ -71,7 +75,7 @@ router.get('/:id/tsr', async (req, res, next) => {
 });
 
 // Retry / re-anchor RFC 3161 timestamp for evidence hash and latest custody chain head
-router.post('/:id/tsa/retry', async (req, res, next) => {
+router.post('/:id/tsa/retry', requireRole('investigating_officer', 'submitter'), async (req, res, next) => {
   try {
     const evidence = await Evidence.findById(req.params.id);
     if (!evidence) return res.status(404).json({ error: 'Evidence not found' });

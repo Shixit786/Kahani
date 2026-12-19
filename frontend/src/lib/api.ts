@@ -1,9 +1,91 @@
 import axios from 'axios'
 
+const TOKEN_STORAGE_KEY = 'kahani_token'
+const USER_STORAGE_KEY = 'kahani_user'
+
+export interface AuthUser {
+  id: string
+  name: string
+  email: string
+  role: 'investigating_officer' | 'submitter' | 'viewer'
+  badgeOrOrg?: string
+  createdAt?: string
+}
+
+export const getStoredToken = (): string | null => localStorage.getItem(TOKEN_STORAGE_KEY)
+
+export const getStoredUser = (): AuthUser | null => {
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY)
+    return raw ? (JSON.parse(raw) as AuthUser) : null
+  } catch {
+    return null
+  }
+}
+
+export const setStoredAuth = (token: string, user: AuthUser) => {
+  localStorage.setItem(TOKEN_STORAGE_KEY, token)
+  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
+  window.dispatchEvent(new Event('kahani:auth-changed'))
+}
+
+export const clearStoredAuth = () => {
+  localStorage.removeItem(TOKEN_STORAGE_KEY)
+  localStorage.removeItem(USER_STORAGE_KEY)
+  window.dispatchEvent(new Event('kahani:auth-changed'))
+}
+
 const api = axios.create({
   baseURL: '/api',
   headers: { 'Content-Type': 'application/json' },
 })
+
+api.interceptors.request.use((config) => {
+  const token = getStoredToken()
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const reqUrl: string = error.config?.url || ''
+    if (
+      error.response?.status === 401 &&
+      !reqUrl.includes('/auth/login') &&
+      !reqUrl.includes('/auth/register')
+    ) {
+      clearStoredAuth()
+    }
+    return Promise.reject(error)
+  }
+)
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+
+export const loginUser = (payload: { email: string; password: string }) =>
+  api.post<{ token: string; user: AuthUser }>('/auth/login', payload).then((r) => r.data)
+
+export const registerUser = (payload: {
+  name: string
+  email: string
+  password: string
+  badgeOrOrg?: string
+}) => api.post<{ token: string; user: AuthUser }>('/auth/register', payload).then((r) => r.data)
+
+export const getMe = () =>
+  api.get<{ user: AuthUser }>('/auth/me').then((r) => r.data.user)
+
+export const downloadCertificateBlob = async (evidenceId: string) => {
+  const res = await api.get<Blob>(`/evidence/${evidenceId}/certificate`, {
+    responseType: 'blob',
+  })
+  const blobUrl = URL.createObjectURL(res.data)
+  window.open(blobUrl, '_blank', 'noopener,noreferrer')
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
+}
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 

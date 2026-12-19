@@ -1,11 +1,26 @@
 import { useState, useEffect } from 'react'
-import { Link, useLocation } from 'react-router-dom'
-import { Gavel, Menu, X, ArrowRight } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Gavel, Menu, X, ArrowRight, LogOut } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
+import Badge from './Badge'
+
+const ROLE_LABEL: Record<string, string> = {
+  investigating_officer: 'Officer',
+  submitter: 'Submitter',
+  viewer: 'Viewer',
+}
 
 export default function Navbar() {
   const { pathname, hash } = useLocation()
+  const navigate = useNavigate()
+  const { user, logout } = useAuth()
   const [isScrolled, setIsScrolled] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+
+  const handleLogout = () => {
+    logout()
+    navigate('/login')
+  }
 
   // Track scroll position for transparent vs subtle border
   useEffect(() => {
@@ -59,17 +74,37 @@ export default function Navbar() {
           </NavLink>
         </nav>
 
-        {/* Right: Desktop White pill "Open Cases" with ink text */}
-        <div className="hidden md:flex items-center shrink-0">
-          <Link
-            to="/cases"
-            className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-white text-ink font-sans font-medium text-xs hover:bg-cream transition-all duration-200 shadow-sm hover:scale-[1.02]"
-          >
-            <span>Open Cases</span>
-            <div className="w-5 h-5 rounded-full bg-ink text-white flex items-center justify-center">
-              <ArrowRight className="w-3 h-3" />
-            </div>
-          </Link>
+        {/* Right: Auth status / CTA */}
+        <div className="hidden md:flex items-center gap-2.5 shrink-0">
+          {user ? (
+            <>
+              <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-white text-xs">
+                <span className="max-w-[120px] truncate font-medium">{user.name}</span>
+                <Badge variant={user.role === 'investigating_officer' ? 'expert' : 'neutral'} size="sm" dot={false}>
+                  {ROLE_LABEL[user.role] || user.role}
+                </Badge>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs transition-colors"
+                title="Sign out"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Logout</span>
+              </button>
+            </>
+          ) : (
+            <Link
+              to="/login"
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-white text-ink font-sans font-medium text-xs hover:bg-cream transition-all duration-200 shadow-sm hover:scale-[1.02]"
+            >
+              <span>Sign In</span>
+              <div className="w-5 h-5 rounded-full bg-ink text-white flex items-center justify-center">
+                <ArrowRight className="w-3 h-3" />
+              </div>
+            </Link>
+          )}
         </div>
 
         {/* Mobile Hamburger Toggle */}
@@ -108,15 +143,34 @@ export default function Navbar() {
             </div>
 
             <div className="pt-3 border-t border-ink/10">
-              <Link
-                to="/cases"
-                className="w-full inline-flex items-center justify-between px-5 py-3 rounded-full bg-ink text-cream font-medium text-sm hover:bg-maroon-deep transition-colors"
-              >
-                <span>Open Cases</span>
-                <div className="w-6 h-6 rounded-full bg-white/10 text-white flex items-center justify-center">
-                  <ArrowRight className="w-3.5 h-3.5" />
+              {user ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-xs px-1">
+                    <span className="font-semibold text-ink truncate">{user.name}</span>
+                    <Badge variant={user.role === 'investigating_officer' ? 'expert' : 'neutral'} size="sm" dot={false}>
+                      {ROLE_LABEL[user.role] || user.role}
+                    </Badge>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-ink text-cream font-medium text-sm hover:bg-maroon-deep transition-colors"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Logout</span>
+                  </button>
                 </div>
-              </Link>
+              ) : (
+                <Link
+                  to="/login"
+                  className="w-full inline-flex items-center justify-between px-5 py-3 rounded-full bg-ink text-cream font-medium text-sm hover:bg-maroon-deep transition-colors"
+                >
+                  <span>Sign In</span>
+                  <div className="w-6 h-6 rounded-full bg-white/10 text-white flex items-center justify-center">
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </div>
+                </Link>
+              )}
             </div>
           </div>
         </div>

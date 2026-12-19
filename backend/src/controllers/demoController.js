@@ -7,8 +7,8 @@ import Evidence from '../models/Evidence.js';
 // so verifyChain() will subsequently detect the break.
 // ---------------------------------------------------------------------------
 export async function tamper(req, res, next) {
-  if (process.env.DEMO_MODE !== 'true') {
-    return res.status(403).json({ error: 'This endpoint is only available in DEMO_MODE' });
+  if (process.env.NODE_ENV === 'production' || process.env.DEMO_MODE !== 'true') {
+    return res.status(403).json({ error: 'This endpoint is only available in non-production DEMO_MODE' });
   }
 
   try {

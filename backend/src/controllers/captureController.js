@@ -6,6 +6,7 @@ import { sha256Buffer, appendCustodyEvent, nowIST } from '../lib/integrity.js';
 import { parseWhatsAppChat } from '../lib/whatsappParser.js';
 import { anchorEvidenceHash, anchorChainHead } from '../lib/tsa.js';
 import { isValidObjectId } from '../lib/security.js';
+import { deriveActor } from '../lib/auth.js';
 
 export async function handleCapture(req, res, next) {
   try {
@@ -16,8 +17,8 @@ export async function handleCapture(req, res, next) {
       txtContent,
       clientSha256,
       screenshotBase64,
-      capturedBy,
     } = req.body;
+    const { actor: actorName, actorRole, userId, userRole } = deriveActor(req.user);
 
     if (!caseId) return res.status(400).json({ error: 'caseId is required' });
     if (!isValidObjectId(caseId)) return res.status(400).json({ error: 'Invalid caseId format' });
@@ -68,7 +69,7 @@ export async function handleCapture(req, res, next) {
       serialNo: 'N/A',
       deviceId: 'WhatsApp Web Session',
       notes: `Live web capture of chat "${chatName}". Method: Kahani Extension. Server IST: ${serverIST}`,
-      uploadedBy: capturedBy || 'Investigator (Extension)',
+      uploadedBy: actorName,
       storagePath: textFilePath,
       declarationAccepted: true,
       uploaderIp: captureIp,
@@ -76,12 +77,12 @@ export async function handleCapture(req, res, next) {
       linkedType: 'original',
     });
 
-    // Append genesis custody event
+    // Append genesis custody event attributed strictly to authenticated user
     await appendCustodyEvent(textEvidence._id, {
       action: 'Captured live via Kahani Extension',
-      actor: capturedBy || 'Investigator',
-      actorRole: 'Expert',
-      details: `Live chat capture sealed: SHA-256: ${serverSha256} | IP: ${captureIp} | Method: Kahani Extension`,
+      actor: actorName,
+      actorRole,
+      details: `Live chat capture sealed: SHA-256: ${serverSha256} | User: ${userId} (${userRole}) | IP: ${captureIp} | Method: Kahani Extension`,
     });
 
     // Run parser & store line hashes
@@ -130,7 +131,7 @@ export async function handleCapture(req, res, next) {
         serialNo: 'N/A',
         deviceId: 'WhatsApp Web',
         notes: `Contextual tab screenshot of chat "${chatName}" captured synchronously with text export.`,
-        uploadedBy: capturedBy || 'Investigator (Extension)',
+        uploadedBy: actorName,
         storagePath: imgFilePath,
         declarationAccepted: true,
         uploaderIp: captureIp,
@@ -141,9 +142,9 @@ export async function handleCapture(req, res, next) {
 
       await appendCustodyEvent(screenshotEvidence._id, {
         action: 'Contextual screenshot captured via Kahani Extension',
-        actor: capturedBy || 'Investigator',
-        actorRole: 'Expert',
-        details: `Synchronous screen context: SHA-256: ${imgSha256} | Linked to text record ${textEvidence._id}`,
+        actor: actorName,
+        actorRole,
+        details: `Synchronous screen context: SHA-256: ${imgSha256} | User: ${userId} (${userRole}) | Linked to text record ${textEvidence._id}`,
       });
 
       await anchorEvidenceHash(screenshotEvidence);

@@ -5,7 +5,8 @@ import Evidence from '../models/Evidence.js';
 import Case from '../models/Case.js';
 import { parseWhatsAppChat } from '../lib/whatsappParser.js';
 import { computeChatDiff } from '../lib/chatDiff.js';
-import { appendCustodyEvent, sha256Buffer, sha256File, nowIST } from '../lib/integrity.js';
+import { appendCustodyEvent, sha256File, nowIST } from '../lib/integrity.js';
+import { deriveActor } from '../lib/auth.js';
 
 // Multer storage for linked counterpart / re-export uploads
 const linkedStorage = multer.diskStorage({
@@ -156,11 +157,12 @@ export async function updateSenderMap(req, res, next) {
       });
     }
 
-    // Append custody event
+    // Append custody event attributed strictly to authenticated user
+    const { actor: authActor, actorRole: authRole } = deriveActor(req.user);
     await appendCustodyEvent(evidence._id, {
       action: 'Sender identity corroborated',
-      actor: actor || 'Forensic Expert',
-      actorRole: 'Expert',
+      actor: authActor,
+      actorRole: authRole,
       details: `Sender label "${label}" associated with phone number: ${phoneNumber || 'Pending'}`,
     });
 
@@ -196,10 +198,11 @@ export async function updateCorroboration(req, res, next) {
     const evidence = await Evidence.findById(req.params.id);
     if (!evidence) return res.status(404).json({ error: 'Evidence not found' });
 
+    const { actor: authActor, actorRole: authRole } = deriveActor(req.user);
     const currentItem = evidence.corroboration.get(item) || {};
     const updated = {
       status: status || currentItem.status || 'pending',
-      by: by || currentItem.by || 'Auditor',
+      by: authActor,
       at: nowIST(),
       note: note || currentItem.note || '',
     };
@@ -207,11 +210,11 @@ export async function updateCorroboration(req, res, next) {
     evidence.corroboration.set(item, updated);
     evidence.trustLevel = calculateTrustLevel(evidence.corroboration);
 
-    // Append custody event
+    // Append custody event attributed strictly to authenticated user
     await appendCustodyEvent(evidence._id, {
       action: `Corroboration step: ${item}`,
-      actor: by || 'Forensic Expert',
-      actorRole: 'Expert',
+      actor: authActor,
+      actorRole: authRole,
       details: `Status marked "${updated.status}" | Note: ${updated.note}`,
     });
 
@@ -239,7 +242,7 @@ export async function uploadCounterpartOrReexport(req, res, next) {
 
       const isCounterpart = req.path.includes('counterpart');
       const linkedType = isCounterpart ? 'counterpart' : 'reexport';
-      const uploadedBy = req.body.uploadedBy || (isCounterpart ? 'Counterpart Party' : 'Forensic Custodian');
+      const { actor: uploadedBy, actorRole } = deriveActor(req.user);
       const witness = req.body.witness || '';
 
       const serverSha256 = await sha256File(req.file.path);
@@ -264,11 +267,11 @@ export async function uploadCounterpartOrReexport(req, res, next) {
         parentEvidenceId: parentEvidence._id,
       });
 
-      // Append custody events on both linked and parent
+      // Append custody event attributed strictly to authenticated user
       await appendCustodyEvent(parentEvidence._id, {
         action: `${linkedType === 'counterpart' ? 'Counterpart' : 'Fresh re-export'} evidence submitted`,
         actor: uploadedBy,
-        actorRole: 'Party',
+        actorRole,
         details: `Linked evidence ID: ${linkedEvidence._id} (SHA-256: ${serverSha256}). Witness: ${witness}`,
       });
 
