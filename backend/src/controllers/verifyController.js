@@ -1,7 +1,9 @@
 import multer from 'multer';
+import Case from '../models/Case.js';
 import Evidence from '../models/Evidence.js';
 import CustodyEvent from '../models/CustodyEvent.js';
 import { sha256Buffer, appendCustodyEvent, verifyChain as verifyChainUtil } from '../lib/integrity.js';
+import { buildPublicVerifyPayload } from '../lib/security.js';
 
 // Memory storage — we only need the buffer for hashing
 const memUpload = multer({
@@ -54,6 +56,32 @@ export async function verifyChain(req, res, next) {
 
     const result = await verifyChainUtil(evidence._id);
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/verify/:id
+// Sanitized public verification endpoint — strips storagePath, IP, UA,
+// notes, senderMap, lineHashes, and other internal metadata.
+// ---------------------------------------------------------------------------
+export async function getPublicVerify(req, res, next) {
+  try {
+    const evidence = await Evidence.findById(req.params.id)
+      .select(
+        '_id caseId filename sizeBytes mimeType sha256 deviceType trustLevel createdAt tsaToken tsaTime tsaStatus tsaProvider tsaError'
+      )
+      .lean();
+    if (!evidence) return res.status(404).json({ error: 'Evidence not found' });
+
+    const [caseDoc, chainResult, eventCount] = await Promise.all([
+      Case.findById(evidence.caseId).select('_id title').lean(),
+      verifyChainUtil(evidence._id),
+      CustodyEvent.countDocuments({ evidenceId: evidence._id }),
+    ]);
+
+    res.json(buildPublicVerifyPayload(evidence, { caseDoc, chainResult, eventCount }));
   } catch (err) {
     next(err);
   }

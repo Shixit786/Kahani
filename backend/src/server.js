@@ -3,22 +3,33 @@ import express from 'express';
 import cors from 'cors';
 import { connectDB } from './config/db.js';
 import apiRouter from './routes/index.js';
+import { getAllowedOrigins, isOriginAllowed } from './lib/security.js';
 
 const app = express();
 const PORT = process.env.PORT || 5050;
+const allowedOrigins = getAllowedOrigins();
+
+app.disable('x-powered-by');
 
 // ---------------------------------------------------------------------------
-// Middleware
+// Security Headers & Middleware
 // ---------------------------------------------------------------------------
+
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  next();
+});
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests with no origin, localhost, or chrome-extension URLs
-      if (!origin || origin.startsWith('http://localhost') || origin.startsWith('chrome-extension://')) {
+      if (isOriginAllowed(origin, allowedOrigins)) {
         callback(null, true);
       } else {
-        callback(null, true);
+        callback(null, false);
       }
     },
     credentials: true,
@@ -45,9 +56,18 @@ app.use((_req, res) => {
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
-  console.error('[ERROR]', err);
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (err.name === 'CastError') {
+    return res.status(400).json({ error: 'Invalid identifier format' });
+  }
+
+  console.error('[ERROR]', isProd ? err.message : err);
   const status = err.status ?? err.statusCode ?? 500;
-  const message = err.message || 'Internal Server Error';
+  const message =
+    status >= 500 && isProd
+      ? 'Internal Server Error'
+      : err.message || 'Internal Server Error';
   res.status(status).json({ error: message });
 });
 

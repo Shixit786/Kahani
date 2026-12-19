@@ -235,6 +235,39 @@ export const uploadReexport = (evidenceId: string, formData: FormData) =>
 export const getLegalRequestDraft = (evidenceId: string, type: 'kyc' | 'cdr') =>
   api.get<string>(`/evidence/${evidenceId}/legal-request?type=${type}`).then((r) => r.data)
 
+export interface PublicVerifyResponse {
+  evidence: {
+    _id: string
+    caseId: string
+    caseTitle: string | null
+    filename: string
+    sizeBytes: number
+    mimeType: string
+    sha256: string
+    deviceType: Evidence['deviceType']
+    trustLevel: 'LOW' | 'MEDIUM' | 'HIGH'
+    createdAt: string
+  }
+  chain: {
+    ok: boolean
+    brokenAt: number | null
+    reason: string | null
+    eventCount: number
+  }
+  tsa: {
+    sha256: string
+    tsaStatus: 'pending' | 'verified' | 'failed' | string
+    tsaTime: string | null
+    tsaProvider: string | null
+    hasToken: boolean
+    tsaToken: string | null
+    tsaError: string | null
+  }
+}
+
+export const getPublicVerify = (evidenceId: string) =>
+  api.get<PublicVerifyResponse>(`/verify/${evidenceId}`).then((r) => r.data)
+
 export const getTsr = (evidenceId: string) =>
   api
     .get<{

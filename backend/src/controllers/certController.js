@@ -4,6 +4,7 @@ import Evidence from '../models/Evidence.js';
 import Case from '../models/Case.js';
 import CustodyEvent from '../models/CustodyEvent.js';
 import { verifyChain } from '../lib/integrity.js';
+import { toWinAnsiSafe } from '../lib/security.js';
 
 const A4_W = 595.28;
 const A4_H = 841.89;
@@ -97,7 +98,7 @@ export async function getCertificate(req, res, next) {
     // Helpers (closures over `page` and `y`)
     const nl = (gap = 13) => { y -= gap; };
     const put = (txt, { x = MARGIN, size = 10, font = regFont, color = BLACK } = {}) => {
-      page.drawText(String(txt), { x, y, size, font, color });
+      page.drawText(toWinAnsiSafe(txt), { x, y, size, font, color });
     };
     const hRule = (thickness = 0.5) => {
       page.drawLine({ start: { x: MARGIN, y }, end: { x: A4_W - MARGIN, y }, thickness, color: BLACK });
@@ -105,15 +106,17 @@ export async function getCertificate(req, res, next) {
     };
     const section = (label) => {
       page.drawRectangle({ x: MARGIN, y: y - 2, width: CONTENT_W, height: 15, color: rgb(0.12, 0.12, 0.12) });
-      page.drawText(label, { x: MARGIN + 4, y, size: 10, font: boldFont, color: WHITE });
+      page.drawText(toWinAnsiSafe(label), { x: MARGIN + 4, y, size: 10, font: boldFont, color: WHITE });
       nl(18);
     };
     const field = (label, value, truncLen = 0) => {
-      page.drawText(`${label}: `, { x: MARGIN, y, size: 9.5, font: boldFont, color: BLACK });
-      const labelW = boldFont.widthOfTextAtSize(`${label}: `, 9.5);
-      const val = truncLen && String(value).length > truncLen
-        ? String(value).slice(0, truncLen) + '...'
-        : String(value || '—');
+      const safeLabel = toWinAnsiSafe(`${label}: `);
+      page.drawText(safeLabel, { x: MARGIN, y, size: 9.5, font: boldFont, color: BLACK });
+      const labelW = boldFont.widthOfTextAtSize(safeLabel, 9.5);
+      const rawVal = toWinAnsiSafe(value || '-');
+      const val = truncLen && rawVal.length > truncLen
+        ? rawVal.slice(0, truncLen) + '...'
+        : rawVal;
       page.drawText(val, { x: MARGIN + labelW, y, size: 9.5, font: regFont, color: BLACK });
       nl(13);
     };
@@ -212,7 +215,8 @@ export async function getCertificate(req, res, next) {
       put('RFC 3161 TSA: ', { size: 9, font: boldFont });
       const tsaOff = boldFont.widthOfTextAtSize('RFC 3161 TSA: ', 9);
       const tsaMax = 78;
-      page.drawText(tsaLabel.length > tsaMax ? tsaLabel.slice(0, tsaMax - 3) + '...' : tsaLabel, {
+      const safeTsaLabel = toWinAnsiSafe(tsaLabel);
+      page.drawText(safeTsaLabel.length > tsaMax ? safeTsaLabel.slice(0, tsaMax - 3) + '...' : safeTsaLabel, {
         x: MARGIN + tsaOff,
         y,
         size: 8.5,
@@ -267,7 +271,7 @@ export async function getCertificate(req, res, next) {
       : `Chain BROKEN at seqNo ${chainResult.brokenAt}: ${chainResult.reason}`;
     put('Status: ', { size: 9.5, font: boldFont });
     const swOff = boldFont.widthOfTextAtSize('Status: ', 9.5);
-    page.drawText(statusLabel, {
+    page.drawText(toWinAnsiSafe(statusLabel), {
       x: MARGIN + swOff, y, size: 9.5,
       font: boldFont,
       color: chainResult.ok ? GREEN : RED,
@@ -292,14 +296,17 @@ export async function getCertificate(req, res, next) {
       const rowColor = i % 2 === 0 ? rgb(0.96, 0.96, 0.96) : WHITE;
       page.drawRectangle({ x: MARGIN, y: y - 3, width: CONTENT_W, height: 13, color: rowColor });
 
-      const trunc = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1) + '…' : String(s));
+      const trunc = (s, n) => {
+        const safe = toWinAnsiSafe(s);
+        return safe.length > n ? safe.slice(0, n - 3) + '...' : safe;
+      };
       [
         [String(ev.seqNo), COL.seq],
         [trunc(ev.action, 28), COL.action],
         [trunc(ev.actor, 18), COL.actor],
-        [ev.actorRole, COL.role],
-        [ev.timestampIST.replace(' IST', ''), COL.time],
-        [ev.entryHash.slice(0, 10) + '…', COL.hash],
+        [toWinAnsiSafe(ev.actorRole), COL.role],
+        [toWinAnsiSafe(ev.timestampIST.replace(' IST', '')), COL.time],
+        [toWinAnsiSafe(ev.entryHash.slice(0, 10) + '...'), COL.hash],
       ].forEach(([v, x]) => page.drawText(v, { x, y, size: 7.5, font: regFont, color: BLACK }));
 
       nl(13);

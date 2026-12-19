@@ -17,9 +17,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   const captureBtn = document.getElementById('captureBtn');
   const statusEl = document.getElementById('status');
 
-  function showStatus(text, type = 'success', html = '') {
+  function showStatus(text, type = 'success', nodes = null) {
     statusEl.className = type === 'success' ? 'status-success' : 'status-error';
-    statusEl.innerHTML = html || text;
+    statusEl.textContent = '';
+    if (Array.isArray(nodes)) {
+      nodes.forEach((node) => statusEl.appendChild(node));
+    } else {
+      statusEl.textContent = text;
+    }
     statusEl.style.display = 'block';
   }
 
@@ -112,17 +117,30 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       const shortHash = `${data.sha256.slice(0, 8)}…${data.sha256.slice(-8)}`;
-      const evidenceUrl = `${FRONTEND_URL}/evidence/${data.textEvidenceId}`;
+      const evidenceUrl = `${FRONTEND_URL}/evidence/${encodeURIComponent(data.textEvidenceId)}`;
 
-      showStatus(
-        '',
-        'success',
-        `<strong>Captured & hash locked ✓</strong><br>
-        Chat: ${extracted.chatName}<br>
-        IST Time: ${data.lockedAtIST}<br>
-        <div class="hash-val">SHA-256: ${shortHash}</div>
-        <a class="link" href="${evidenceUrl}" target="_blank">Open Evidence Record →</a>`
-      );
+      // Build status UI using safe DOM APIs (prevents XSS from chat names/messages)
+      const heading = document.createElement('strong');
+      heading.textContent = 'Captured & hash locked ✓';
+
+      const chatLine = document.createElement('div');
+      chatLine.textContent = `Chat: ${extracted.chatName}`;
+
+      const timeLine = document.createElement('div');
+      timeLine.textContent = `IST Time: ${data.lockedAtIST}`;
+
+      const hashBox = document.createElement('div');
+      hashBox.className = 'hash-val';
+      hashBox.textContent = `SHA-256: ${shortHash}`;
+
+      const link = document.createElement('a');
+      link.className = 'link';
+      link.href = evidenceUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Open Evidence Record →';
+
+      showStatus('', 'success', [heading, chatLine, timeLine, hashBox, link]);
     } catch (err) {
       showStatus(err.message || 'Capture failed', 'error');
     } finally {

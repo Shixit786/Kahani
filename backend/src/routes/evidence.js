@@ -12,8 +12,12 @@ import {
 } from '../controllers/forensicsController.js';
 import Evidence from '../models/Evidence.js';
 import { anchorEvidenceHash, anchorChainHead } from '../lib/tsa.js';
+import { requireObjectIdParam } from '../lib/security.js';
 
 const router = Router();
+
+// Validate :id param on all evidence routes before any controller/multer runs
+router.param('id', requireObjectIdParam('id'));
 
 // Evidence detail
 router.get('/:id', getEvidence);

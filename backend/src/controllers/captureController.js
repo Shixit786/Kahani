@@ -5,6 +5,7 @@ import Evidence from '../models/Evidence.js';
 import { sha256Buffer, appendCustodyEvent, nowIST } from '../lib/integrity.js';
 import { parseWhatsAppChat } from '../lib/whatsappParser.js';
 import { anchorEvidenceHash, anchorChainHead } from '../lib/tsa.js';
+import { isValidObjectId } from '../lib/security.js';
 
 export async function handleCapture(req, res, next) {
   try {
@@ -19,6 +20,7 @@ export async function handleCapture(req, res, next) {
     } = req.body;
 
     if (!caseId) return res.status(400).json({ error: 'caseId is required' });
+    if (!isValidObjectId(caseId)) return res.status(400).json({ error: 'Invalid caseId format' });
     if (!txtContent) return res.status(400).json({ error: 'txtContent is required' });
 
     const parentCase = await Case.findById(caseId);

@@ -6,6 +6,7 @@ import Evidence from '../models/Evidence.js';
 import CustodyEvent from '../models/CustodyEvent.js';
 import { sha256File, appendCustodyEvent } from '../lib/integrity.js';
 import { anchorEvidenceHash, anchorChainHead } from '../lib/tsa.js';
+import { isValidObjectId } from '../lib/security.js';
 
 // ---------------------------------------------------------------------------
 // Multer — disk storage with dynamic destination
@@ -37,6 +38,11 @@ export const uploadMiddleware = multer({
 // POST /api/cases/:id/evidence
 // ---------------------------------------------------------------------------
 export async function uploadEvidence(req, res, next) {
+  // Validate caseId before multer touches the filesystem
+  if (!isValidObjectId(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid case id format' });
+  }
+
   // Run multer first
   uploadMiddleware(req, res, async (multerErr) => {
     if (multerErr) {

@@ -22,7 +22,7 @@ import Card from '../components/Card'
 import Button from '../components/Button'
 import Badge from '../components/Badge'
 import HashText from '../components/HashText'
-import { getEvidenceById, verifyChain, getTsr, type Evidence } from '../lib/api'
+import { getPublicVerify, type PublicVerifyResponse } from '../lib/api'
 
 async function computeBrowserSha256(file: File): Promise<string> {
   const buffer = await file.arrayBuffer()
@@ -43,15 +43,10 @@ export default function PublicVerify() {
   const { id } = useParams<{ id: string }>()
 
   const [evidenceIdInput, setEvidenceIdInput] = useState(id || '')
-  const [evidence, setEvidence] = useState<Evidence | null>(null)
+  const [evidence, setEvidence] = useState<PublicVerifyResponse['evidence'] | null>(null)
   const [chainOk, setChainOk] = useState<boolean | null>(null)
   const [chainCount, setChainCount] = useState<number>(0)
-  const [tsrData, setTsrData] = useState<{
-    tsaTime: string | null
-    tsaStatus: string
-    tsaToken?: string | null
-    tsaError?: string | null
-  } | null>(null)
+  const [tsrData, setTsrData] = useState<PublicVerifyResponse['tsa'] | null>(null)
   const [loading, setLoading] = useState(false)
 
   // In-browser verification dropzone
@@ -71,15 +66,11 @@ export default function PublicVerify() {
     if (!targetId.trim()) return
     try {
       setLoading(true)
-      const data = await getEvidenceById(targetId.trim())
+      const data = await getPublicVerify(targetId.trim())
       setEvidence(data.evidence)
-      setChainCount(data.custodyChain?.length || 0)
-
-      const chainRes = await verifyChain(targetId.trim())
-      setChainOk(chainRes.ok)
-
-      const tsr = await getTsr(targetId.trim())
-      setTsrData(tsr)
+      setChainOk(data.chain.ok)
+      setChainCount(data.chain.eventCount)
+      setTsrData(data.tsa)
       toast.success('Sealed evidence record loaded')
     } catch {
       setEvidence(null)

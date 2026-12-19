@@ -127,7 +127,14 @@ export function parseWhatsAppChat(rawText, uploadDate = new Date()) {
   if (!rawText || typeof rawText !== 'string') {
     return {
       messages: [],
-      redFlags: [{ rule: 'empty_file', severity: 'HIGH', message: 'Chat file is empty or invalid.' }],
+      redFlags: [
+        {
+          id: 'empty_file',
+          severity: 'HIGH',
+          title: 'Empty or Invalid Chat File',
+          description: 'Chat file is empty or invalid.',
+        },
+      ],
       senders: [],
       deletions: 0,
       edits: 0,
